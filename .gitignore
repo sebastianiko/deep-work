@@ -1,0 +1,11 @@
+# Build-Ergebnisse (werden mit build.ps1 erzeugt)
+build/
+dist/
+_internal/
+*.exe
+*.spec
+__pycache__/
+*.pyc
+
+# Persoenliche Einstellungen und laufender Sperrstatus
+config.json
