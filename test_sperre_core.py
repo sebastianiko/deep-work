@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import sperre_core
+import sperre_core as core
 from sperre_core import (Blocker, build_needles, list_processes, normalize_exe, parse_list, parse_sites,
                          title_matches)
 
@@ -110,6 +111,17 @@ class BlockedPageTest(unittest.TestCase):
         self.assertEqual(blocker.blocked_page[0], 1)
         self.run_tick(blocker, (2, 20, "Dokument1 - Word"), covered_title="Mix - YouTube - Mozilla Firefox", usable=False)
         self.assertIsNone(blocker.blocked_page)  # minimiert oder geschlossen
+
+
+class ProgramPathsTest(unittest.TestCase):
+    def test_paths_by_exe_name(self):
+        lines = ["Word|C:\\Office\\WINWORD.EXE", "", "Ohne Ziel"]
+        self.assertEqual(core.program_paths(lines), {"winword.exe": "C:\\Office\\WINWORD.EXE"})
+
+    def test_store_app_has_path_but_no_search_entry(self):
+        lines = ["|C:\\Apps\\ms-teams.exe"]
+        self.assertEqual(core.program_paths(lines), {"ms-teams.exe": "C:\\Apps\\ms-teams.exe"})
+        self.assertEqual(core.parse_program_lines(lines), [])
 
 
 class KillTest(unittest.TestCase):

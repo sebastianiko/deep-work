@@ -43,6 +43,7 @@ class Steuerung:
         self.headline = "Bereit"
         self.version = 0
         self.installed = None  # None = wird noch geladen
+        self.paths = {}  # exe-Name -> Pfad, fuer die Symbole
         if self.config["session_end"] > time.time():
             self._begin(self.config["session_end"], grace=0)
 
@@ -66,7 +67,8 @@ class Steuerung:
                 "sites": [{"key": s["name"], "name": s["name"], "detail": "", "on": s["on"]}
                           for s in config["sites"]],
                 "minutes": config["minutes"], "quick": QUICK_MINUTES, "strict": config["strict"],
-                "theme": config["theme"], "zoom": config["zoom"], "list_heights": config["list_heights"],
+                "theme": config["theme"], "zoom": config["zoom"],
+                "icons": self.installed is not None,
                 "running": self.running, "start": config["session_start"] * 1000, "end": config["session_end"] * 1000,
                 "headline": self.headline, "info": self.info,
             }
@@ -89,8 +91,6 @@ class Steuerung:
                 self.config["theme"] = value
             elif key == "zoom":
                 self.config["zoom"] = round(min(ZOOM_MAX, max(ZOOM_MIN, float(value))), 1)
-            elif key == "list_heights":
-                self.config["list_heights"] = [max(60, min(2000, int(height))) for height in value][:2]
             elif key == "strict" and not self.running:
                 self.config["strict"] = bool(value)
             else:
@@ -165,7 +165,11 @@ class Steuerung:
     # --- Programmsuche ---
 
     def load_installed(self):
-        self.installed = core.installed_programs()
+        lines = core.start_menu_lines()
+        self.paths = core.program_paths(lines)
+        self.installed = core.parse_program_lines(lines)
+        with self.lock:
+            self._changed(save=False)
 
     def search(self, query):
         """Startmenue-Programme, laufende Programme mit Fenster und Eintraege der Liste."""
@@ -214,7 +218,7 @@ class Steuerung:
                     return "Bitte eine Dauer zwischen 1 und 1440 Minuten eingeben."
                 self.config["minutes"] = int(duration) if duration == int(duration) else duration
             if not self._active_exes() and not self._active_sites():
-                return "Bitte mindestens ein Programm oder eine Webseite anhaken."
+                return "Bitte mindestens ein Programm oder eine Webseite einschalten."
             self.config["session_start"] = time.time()
             self._begin(time.time() + duration * 60, grace=GRACE_SECONDS)
             return ""

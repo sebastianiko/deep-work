@@ -1,5 +1,6 @@
 """Deep Work - sperrt Programme und Webseiten fuer eine festgelegte Zeit (Einstieg und Fenster)."""
 
+import base64
 import ctypes
 import json
 import logging
@@ -20,8 +21,8 @@ DATA_DIR = data_dir()
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 APP_MUTEX, WATCH_MUTEX = core.mutex_names(os.environ.get("DEEPWORK_DIR"))
 COLORS = {
-    True: "#202020",
-    False: "#f3f3f3",
+    True: "#10151f",
+    False: "#eef1f6",
 }  # Hintergrund dunkel/hell, wie in ui/index.html
 MIN_SIZE = (400, 480)
 
@@ -89,6 +90,23 @@ def read_ui(name):
         return fh.read()
 
 
+def exe_icon(path):
+    """Symbol eines Programms als Data-URL, sonst ""."""
+    if not os.path.isfile(path):
+        return ""
+    try:
+        from System.Drawing import Icon
+        from System.Drawing.Imaging import ImageFormat
+        from System.IO import MemoryStream
+
+        stream = MemoryStream()
+        Icon.ExtractAssociatedIcon(path).ToBitmap().Save(stream, ImageFormat.Png)
+        return "data:image/png;base64," + base64.b64encode(bytes(stream.ToArray())).decode()
+    except Exception:
+        logging.exception("Symbol nicht lesbar: %s", path)
+        return ""
+
+
 class HauptApi:
     """Aus JavaScript aufrufbar. Attribute mit _ bleiben fuer die Oberflaeche unsichtbar."""
 
@@ -113,6 +131,9 @@ class HauptApi:
 
     def search(self, query):
         return self._steuerung.search(query)
+
+    def icon(self, exe):
+        return exe_icon(self._steuerung.paths.get(exe, ""))
 
     def set_option(self, key, value):
         self._steuerung.set_option(key, value)
@@ -166,7 +187,7 @@ class App:
             on_top=True,
             focus=False,
             shadow=False,
-            background_color="#14213d",
+            background_color="#10151f",
         )
         self.window.events.before_show += self.on_before_show
         self.window.events.closing += self.on_closing
@@ -295,8 +316,9 @@ class App:
                 self.hide_overlay()
             return None
         if page != shown:
-            end = self.steuerung.config["session_end"] * 1000
-            self.overlay.run_js(f"show({json.dumps(page[1])}, {end})")
+            config = self.steuerung.config
+            begin, end = config["session_start"] * 1000, config["session_end"] * 1000
+            self.overlay.run_js(f"show({json.dumps(page[1])}, {begin}, {end})")
         overlay, browser = self.hwnd(self.overlay), page[0]
         flags = SWP_NOACTIVATE
         if u32.GetForegroundWindow() == browser:

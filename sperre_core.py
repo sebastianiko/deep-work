@@ -153,6 +153,12 @@ SKIP_EXES = {
 
 _START_MENU_SCRIPT = r"""
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+# Store-Apps wie Teams: nur der Pfad (ohne Namen), fuer die Symbole. Verknuepfungen danach haben Vorrang.
+Get-AppxPackage | Where-Object { $_.InstallLocation -and -not $_.IsFramework } | ForEach-Object {
+  $dir = $_.InstallLocation
+  try { $manifest = [xml](Get-Content -LiteralPath "$dir\AppxManifest.xml" -Raw -Encoding UTF8 -ErrorAction Stop) } catch { return }
+  foreach ($app in $manifest.Package.Applications.Application) { if ($app.Executable) { "|$dir\$($app.Executable)" } }
+}
 $sh = New-Object -ComObject WScript.Shell
 $dirs = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:AppData\Microsoft\Windows\Start Menu\Programs"
 Get-ChildItem $dirs -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
@@ -175,8 +181,14 @@ def parse_program_lines(lines):
     return sorted(((name, exe) for exe, name in programs.items()), key=lambda item: item[0].lower())
 
 
-def installed_programs():
-    """Liest die Programme aus dem Startmenue (dauert ein paar Sekunden)."""
+def program_paths(lines):
+    """exe-Name -> Pfad aus denselben Zeilen."""
+    targets = [line.strip().partition("|")[2] for line in lines]
+    return {normalize_exe(target): target for target in targets if target}
+
+
+def start_menu_lines():
+    """Liest "Name|Pfad.exe"-Zeilen aus dem Startmenue (dauert ein paar Sekunden)."""
     try:
         out = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", _START_MENU_SCRIPT],
@@ -184,7 +196,7 @@ def installed_programs():
         ).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return []
-    return parse_program_lines(out.splitlines())
+    return out.splitlines()
 
 
 def search_programs(index, query, limit=8):

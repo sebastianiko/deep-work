@@ -18,7 +18,7 @@ DEFAULT_PROGRAMS = [
 ]
 DEFAULTS = {
     "programs": [], "sites": [], "minutes": 25, "strict": False, "session_start": 0, "session_end": 0,
-    "window": None, "maximized": False, "list_heights": [150, 150], "zoom": 1.0, "theme": "system",
+    "window": None, "maximized": False, "zoom": 1.0, "theme": "system",
 }
 
 
@@ -107,7 +107,6 @@ def build_config(raw):
     config["session_end"] = float(config["session_end"] or 0)
     config["session_start"] = float(config["session_start"] or 0)
     config["zoom"] = float(config["zoom"])
-    config["list_heights"] = [int(height) for height in config["list_heights"]][:2]
     if not config["window"]:
         config["window"] = convert_geometry(raw.get("geometry"))
     return config
