@@ -25,6 +25,8 @@ SolidCompression=yes
 ; Solange die App oder der Waechter einer strikten Sperre laeuft, wird weder installiert noch deinstalliert.
 AppMutex=DeepWork.App,DeepWork.Watch
 CloseApplications=no
+; Windows das neue Symbol sofort anzeigen lassen
+ChangesAssociations=yes
 
 [Languages]
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"

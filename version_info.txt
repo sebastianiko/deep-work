@@ -1,12 +1,12 @@
 # Angaben in den Dateieigenschaften und im Task-Manager; der Installer uebernimmt die Version von hier.
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(2, 1, 0, 0), prodvers=(2, 1, 0, 0)),
+  ffi=FixedFileInfo(filevers=(2, 1, 1, 0), prodvers=(2, 1, 1, 0)),
   kids=[
     StringFileInfo([StringTable('040704B0', [
       StringStruct('FileDescription', 'Deep Work'),
       StringStruct('ProductName', 'Deep Work'),
-      StringStruct('FileVersion', '2.1.0'),
-      StringStruct('ProductVersion', '2.1.0'),
+      StringStruct('FileVersion', '2.1.1'),
+      StringStruct('ProductVersion', '2.1.1'),
       StringStruct('OriginalFilename', 'DeepWork.exe')])]),
     VarFileInfo([VarStruct('Translation', [1031, 1200])])
   ]
