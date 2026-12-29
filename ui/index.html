@@ -27,6 +27,8 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 [hidden] { display: none !important; }
+button, .switch, .strict, .row label, .pick { cursor: pointer; }
+.row:has(:disabled) label { cursor: default; }
 body {
   margin: 0; background: var(--bg); color: var(--text); cursor: default; user-select: none;
   font: 14px/20px "Segoe UI Variable Text", "Segoe UI", sans-serif;
