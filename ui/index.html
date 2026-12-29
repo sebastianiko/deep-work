@@ -98,7 +98,7 @@ main { max-width: 480px; margin: 0 auto; padding: 0 20px 28px; }
 .primary { width: 100%; background: var(--accent); color: var(--on-accent); }
 .primary:hover { filter: brightness(1.07); }
 .secondary { background: var(--raised); padding: 0 24px; }
-.secondary:hover { filter: brightness(light-dark(.97, 1.15)); }
+.secondary:hover { background: var(--track); }
 .primary:active, .secondary:active { transform: scale(.985); }
 .hero > .idle-only, .hero > .running-only { width: 100%; display: grid; justify-items: center; }
 .idle .running-only, .running .idle-only { display: none; }
@@ -265,7 +265,9 @@ const make = (tag, className = "", text = "") => {
 };
 const clockText = date => date.toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit"});
 let state = null;
-let minutes = 25, until = "";  // until: fest eingegebene Uhrzeit, sonst zaehlt minutes
+let minutes = 25, until = "", untilTime = 0;  // until: fest eingegebene Uhrzeit, sonst zaehlt minutes
+let invalid = "";  // Feld ("minutes"/"until") mit ungueltiger Eingabe; so lange startet keine Sperre
+let previous = [];  // Werte vor dem Tippen; gelten wieder, wenn das Feld leer bleibt
 
 /* --- Dauer --- */
 
@@ -294,30 +296,62 @@ function minutesUntil(text) {
   return (target - Date.now()) / 60000;
 }
 
-function setMinutes(value) { minutes = value; until = ""; showDuration(); }
+function setMinutes(value) {
+  minutes = value; until = "";
+  if (invalid) { invalid = ""; showError(""); }
+  showDuration();
+}
 
 function showDuration() {
   if (!state || state.running) return;
-  if (until) minutes = minutesUntil(until);
-  if (document.activeElement !== $("minutes")) $("minutes").value = until ? Math.ceil(minutes) : String(minutes).replace(".", ",");
-  if (document.activeElement !== $("until")) $("until").value = until || clockText(new Date(Date.now() + minutes * 60000));
+  if (until && Date.now() >= untilTime) {  // Uhrzeit ist verstrichen: nicht einfach eine andere Dauer nehmen
+    until = ""; minutes = state.minutes; invalid = "until";
+    showError(problem(), false);
+  }
+  if (until) minutes = (untilTime - Date.now()) / 60000;
+  if (document.activeElement !== $("minutes") && invalid !== "minutes") $("minutes").value = until ? Math.ceil(minutes) : String(minutes).replace(".", ",");
+  if (document.activeElement !== $("until") && invalid !== "until") $("until").value = until || clockText(new Date(Date.now() + minutes * 60000));
   drawArc(minutes / TURN);
   $("dial").setAttribute("aria-valuenow", Math.round(minutes));
   for (const chip of $("quick").children) chip.classList.toggle("on", !until && Number(chip.dataset.minutes) === minutes);
 }
 
+const INVALID = {
+  minutes: "Bitte eine Dauer zwischen 1 und 1440 Minuten eingeben.",
+  until: "Bitte eine Uhrzeit wie 12:00 eingeben.",
+};
+const problem = () => invalid === "until" && minutesUntil($("until").value) !== null
+  ? `${$("until").value.trim()} Uhr ist schon vorbei. Bitte wähle eine neue Zeit.` : INVALID[invalid];
 $("minutes").oninput = () => {
   const value = Number($("minutes").value.replace(",", "."));
   if (value > 0 && value <= 1440) setMinutes(value);
+  else invalid = "minutes";
 };
 $("until").oninput = () => {
-  const text = $("until").value;
-  if (minutesUntil(text) !== null) { until = text.trim(); showDuration(); }
+  const text = $("until").value, left = minutesUntil(text);
+  if (left === null) { invalid = "until"; return; }
+  setMinutes(left);
+  until = text.trim(); untilTime = Date.now() + left * 60000;
+  showDuration();
 };
 for (const id of ["minutes", "until"]) {
-  $(id).onfocus = () => $(id).select();
-  $(id).onblur = () => setTimeout(showDuration);
-  $(id).onkeydown = event => { if (event.key === "Enter") { $(id).blur(); start(); } };
+  $(id).onfocus = () => {
+    if (!invalid) previous = [minutes, until, untilTime];
+    $(id).select();
+  };
+  $(id).onblur = () => {
+    if (invalid === id && !$(id).value.trim()) {
+      [minutes, until, untilTime] = previous;
+      invalid = ""; showError("");
+    }
+    if (invalid) showError(problem(), false);  // ohne Rollen, sonst rutscht ein Klick daneben
+    setTimeout(showDuration);
+  };
+  $(id).onkeydown = event => {
+    if (event.key !== "Enter") return;
+    if (!invalid) $(id).blur();
+    start();
+  };
 }
 
 const dial = $("dial");
@@ -375,7 +409,7 @@ function apply(next) {
     document.body.className = next.running ? "running" : "idle";
     dial.setAttribute("tabindex", next.running ? -1 : 0);
     if (next.running) { showError(""); scrollTo({top: 0, behavior: "smooth"}); }
-    else if (!first) { minutes = next.minutes; until = ""; $("confirm").close(); }
+    else if (!first) { setMinutes(next.minutes); $("confirm").close(); }
   }
   $("strict").checked = next.strict;
   $("stop").hidden = next.strict;
@@ -397,18 +431,15 @@ function summary() {
 }
 
 const icons = new Map();
-function badge(kind, name, exe) {
-  const node = make("span", "badge", name.trim().charAt(0).toUpperCase());
-  if (kind === "programs") loadIcon(node, kind, exe);
-  return node;
-}
+const badge = name => make("span", "badge", name.trim().charAt(0).toUpperCase());
 async function loadIcon(node, kind, key) {
   const id = kind + "/" + key;
   if (!icons.get(id)) icons.set(id, await call("icon", kind, key));
   if (!icons.get(id)) return;
   const image = make("img");
-  image.src = icons.get(id); image.alt = "";
-  node.replaceChildren(image);
+  image.alt = "";
+  image.onload = () => node.replaceChildren(image);  // bei defektem Bild bleibt der Buchstabe
+  image.src = icons.get(id);
 }
 
 function renderList(kind) {
@@ -445,7 +476,7 @@ function createRow(kind, item) {
   box.setAttribute("role", "switch"); box.setAttribute("aria-label", item.name + " sperren");
   box.onchange = () => call("toggle", kind, item.key, box.checked);
   label.htmlFor = box.id;
-  label.append(badge(kind === "programs" ? "" : kind, item.name), text);
+  label.append(badge(item.name), text);
   const lock = make("span", "icon lock", "\uE72E");
   lock.title = "Bis zum Ende gesperrt";
   const remove = make("button", "icon remove", "\uE711");
@@ -457,8 +488,7 @@ function createRow(kind, item) {
 }
 
 function tick() {
-  if (!state) return;
-  if (!state.running) return;
+  if (!state?.running) return;
   const left = Math.max(0, state.end - Date.now()), seconds = Math.ceil(left / 1000);
   const two = value => String(value).padStart(2, "0"), hours = Math.floor(seconds / 3600);
   const rest = `${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
@@ -469,15 +499,19 @@ function tick() {
 setInterval(tick, 250);
 setInterval(showDuration, 5000);
 
-function showError(text) {
+function showError(text, scroll = true) {
   $("error").hidden = !text;
   $("error").textContent = text;
-  if (text) $("error").scrollIntoView({block: "nearest", behavior: "smooth"});
+  if (text && scroll) $("error").scrollIntoView({block: "nearest", behavior: "smooth"});
 }
 
 /* --- Sperre --- */
 
-async function start() { showError(await call("start", String(minutes), until)); }
+async function start() {
+  showDuration();
+  if (invalid) return showError(problem());
+  showError(await call("start", String(minutes), until));
+}
 $("start").onclick = start;
 $("strict").onchange = () => call("set_option", "strict", $("strict").checked);
 
@@ -496,28 +530,32 @@ $("confirm-yes").onclick = () => { $("confirm").close(); call(quitAfter ? "stop_
 /* --- Hinzufuegen: ein Feld fuer Programme und Webseiten --- */
 
 let found = [], selected = 0, searchId = 0, pending = null;
-async function search() {
+async function search(repeat = false) {
   const id = ++searchId, query = $("add").value.trim();
   if (!query) return closeSearch();
   const answer = await call("search", query);
   if (id !== searchId) return;
+  const chosen = repeat && found[selected];
   const isExe = /\.exe$/i.test(query), isLink = !isExe && /\S\.\S/.test(query);
   const site = {site: query, name: query, note: isLink ? "Webseite sperren" : "Als Stichwort in Webseiten sperren"};
   const programs = answer.results.filter(item => !item.direct || !isLink)
     .map(item => ({...item, note: item.direct ? `${item.exe} als Programm sperren` : item.exe}));
   found = isExe ? programs : isLink ? [site, ...programs] : [...programs.filter(item => !item.direct), site, ...programs.filter(item => item.direct)];
-  selected = 0;
+  selected = Math.max(0, found.findIndex(item => chosen && item.name === chosen.name && item.exe === chosen.exe));
   showResults(answer.loading);
-  if (answer.loading) setTimeout(() => { if (id === searchId) pending = search(); }, 700);
+  if (answer.loading) setTimeout(() => { if (id === searchId) pending = search(true); }, 700);
 }
 function showResults(loading) {
   const lines = found.map((item, index) => {
     const line = make("div", "pick" + (index === selected ? " sel" : "")), text = make("span", "text");
     text.append(make("span", "", item.name), make("span", "muted small", item.note));
-    line.append(badge(item.site ? "sites" : "programs", item.name, item.exe), text);
+    const mark = badge(item.name);
+    if (item.exe) loadIcon(mark, "programs", item.exe);
+    line.append(mark, text);
     line.onmousedown = event => { event.preventDefault(); pick(index); };
     return line;
   });
+  if (!lines.length) lines.push(make("div", "muted small", "Dieses Programm lässt sich nicht sperren."));
   if (loading) lines.push(make("div", "muted small", "Installierte Programme werden noch geladen …"));
   $("results").replaceChildren(...lines);
   $("results").hidden = false;

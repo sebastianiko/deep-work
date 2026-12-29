@@ -35,6 +35,19 @@ class SymboleTest(unittest.TestCase):
         with self.fake(pages):
             self.assertEqual(symbole.download("a.de"), PNG)
 
+    def test_bad_links_and_oversized_images_are_skipped(self):
+        html = b'<link rel="icon" href="https://[x/a.png"><link rel="icon" href="/riesig.png"><link rel="icon" href="/ok.png">'
+        pages = {"https://a.de/": html, "https://a.de/riesig.png": PNG + bytes(symbole.MAX_BYTES), "https://a.de/ok.png": PNG}
+        with self.fake(pages):
+            self.assertEqual(symbole.download("a.de"), PNG)
+        self.assertEqual(symbole.fetch("https://a.de/my icon.png")[0], b"")
+
+    def test_damaged_cache_is_replaced(self):
+        with tempfile.TemporaryDirectory() as folder, self.fake({"https://a.de/favicon.ico": PNG}):
+            with open(os.path.join(folder, "a.de"), "wb") as fh:
+                fh.write(b"kaputt")
+            self.assertTrue(symbole.site_icon("a.de", folder))
+
     def test_www_fallback(self):
         with self.fake({"https://www.a.de/favicon.ico": PNG}):
             self.assertEqual(symbole.download("a.de"), PNG)

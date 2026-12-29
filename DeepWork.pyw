@@ -45,7 +45,6 @@ class WINDOWPLACEMENT(ctypes.Structure):
 
 
 u32.GetWindowPlacement.argtypes = [wintypes.HWND, ctypes.POINTER(WINDOWPLACEMENT)]
-u32.SetWindowPlacement.argtypes = [wintypes.HWND, ctypes.POINTER(WINDOWPLACEMENT)]
 u32.MonitorFromRect.argtypes = [ctypes.POINTER(wintypes.RECT), wintypes.DWORD]
 u32.MonitorFromRect.restype = wintypes.HANDLE
 u32.SetWindowPos.argtypes = [
@@ -86,6 +85,10 @@ def system_dark():
             return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
     except OSError:
         return False
+
+
+def shutting_down():
+    return bool(u32.GetSystemMetrics(SM_SHUTTINGDOWN))
 
 
 def read_ui(name):
@@ -139,8 +142,11 @@ class HauptApi:
 
     def icon(self, kind, key):
         if kind == "sites":
-            return site_icon(key, LOGO_DIR)
-        return exe_icon(self._steuerung.paths.get(key, ""))
+            icon = site_icon(key, LOGO_DIR)
+            if all(site["key"] != key for site in self._steuerung.state()["sites"]):
+                forget_site(key, LOGO_DIR)  # waehrend des Ladens entfernt
+            return icon
+        return exe_icon(self._steuerung.exe_path(key))
 
     def set_option(self, key, value):
         self._steuerung.set_option(key, value)
@@ -200,7 +206,7 @@ class App:
         self.window.events.closing += self.on_closing
         self.window.events.closed += self.on_closed
         self.overlay.events.before_show += self.on_overlay_before_show
-        self.overlay.events.closing += lambda: self.quitting
+        self.overlay.events.closing += lambda: self.quitting or shutting_down()
 
     def dark(self):
         theme = self.steuerung.config["theme"]
@@ -280,8 +286,7 @@ class App:
     def on_closing(self):
         """Laeuft im Fensterthread: hier nichts aufrufen, das auf die Oberflaeche wartet."""
         self.save_placement()
-        shutting_down = bool(u32.GetSystemMetrics(SM_SHUTTINGDOWN))
-        if self.steuerung.running and not shutting_down:
+        if self.steuerung.running and not shutting_down():
             if self.steuerung.strict_running:
                 u32.ShowWindow(self.hwnd(self.window), SW_MINIMIZE)
             else:
@@ -295,6 +300,7 @@ class App:
         self.overlay.destroy()
 
     def bring_to_front(self):
+        self.window.events.shown.wait()
         hwnd = self.hwnd(self.window)
         if u32.IsIconic(hwnd):
             u32.ShowWindow(hwnd, SW_RESTORE)

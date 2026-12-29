@@ -1,4 +1,4 @@
-"""Kernlogik von Deep Work: Prozesse beenden und Browser-Tabs schliessen (nur Windows, ohne Adminrechte)."""
+"""Kernlogik von Deep Work: Prozesse beenden und gesperrte Seiten erkennen (nur Windows, ohne Adminrechte)."""
 import ctypes
 import datetime
 import hashlib
@@ -10,10 +10,11 @@ import sys
 import time
 from ctypes import wintypes
 
-# Die eigene Oberflaeche: darf nie auf der Sperrliste landen
-PROTECTED = {"", "deepwork.exe", "msedgewebview2.exe"}
+# Darf nie auf der Sperrliste landen: die eigene Oberflaeche, Desktop/Taskleiste und der Helfer des Waechters
+PROTECTED = {"", "deepwork.exe", "msedgewebview2.exe", "explorer.exe", "cmd.exe"}
 BROWSERS = {"firefox.exe", "chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
 
+CREATE_NO_WINDOW = 0x08000000
 TH32CS_SNAPPROCESS = 0x2
 PROCESS_TERMINATE = 0x1
 WM_CLOSE = 0x10
@@ -144,8 +145,8 @@ def windowed_processes():
     return {name.lower() for pid, name in list_processes() if pid in pids}
 
 
-SKIP_EXES = {
-    "deepwork.exe", "msedgewebview2.exe", "update.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "msiexec.exe", "explorer.exe", "rundll32.exe",
+SKIP_EXES = PROTECTED | {
+    "update.exe", "powershell.exe", "pwsh.exe", "msiexec.exe", "rundll32.exe",
     "wscript.exe", "cscript.exe", "chrome_proxy.exe", "msedge_proxy.exe", "python.exe", "pythonw.exe",
     "py.exe", "pyw.exe", "control.exe", "mmc.exe", "applicationframehost.exe", "textinputhost.exe",
     "systemsettings.exe", "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe",
@@ -192,7 +193,7 @@ def start_menu_lines():
     try:
         out = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", _START_MENU_SCRIPT],
-            capture_output=True, timeout=90, creationflags=0x08000000,
+            capture_output=True, timeout=90, creationflags=CREATE_NO_WINDOW,
         ).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return []
@@ -215,11 +216,16 @@ def search_programs(index, query, limit=8):
 
 
 def foreground_window():
-    """Liefert (hwnd, pid, titel) des aktiven Fensters."""
+    """Liefert (hwnd, pid, titel) des aktiven Fensters.
+
+    Eigene Fenster bleiben ohne Titel: Die Abfrage wartet auf deren Thread, und der wartet
+    beim Schliessen womoeglich gerade auf diesen Durchlauf.
+    """
     hwnd = u32.GetForegroundWindow()
     if not hwnd:
         return None, 0, ""
-    return hwnd, _window_pid(hwnd), window_title(hwnd)
+    pid = _window_pid(hwnd)
+    return hwnd, pid, "" if pid == os.getpid() else window_title(hwnd)
 
 
 def send_close_tab():
@@ -239,13 +245,17 @@ def normalize_site(text):
     word = text.strip().lower()
     if " " in word or "." not in word:
         return word
-    host = re.sub(r"^[a-z]+://", "", word).split("/")[0]
+    host = re.split(r"[/?#:]", re.sub(r"^[a-z]+://", "", word))[0]
+    if "." not in host and "://" not in word:  # kein Link, z. B. "c#.net"
+        return word
     return host[4:] if host.startswith("www.") else host
 
 
 def parse_sites(text):
     """Zerlegt eingefuegten Text in Webseiten; mehrere Links koennen durch
     Zeilenumbruch, Komma, Semikolon oder Leerzeichen getrennt sein."""
+    # Pfade zuerst abschneiden, denn auch sie koennen Komma und Semikolon enthalten
+    text = re.sub(r"([a-z]+://[^\s/,;]+)/(?:(?![,;](?:\s|$|www\.|[a-z]+://))\S)*", r"\1", text or "", flags=re.I)
     sites = []
     for part in parse_list(text):
         tokens = part.split()
@@ -265,46 +275,54 @@ def normalize_exe(name):
 
 
 def build_needles(keywords):
-    """Macht aus Stichwoertern/Domains Suchbegriffe fuer Fenstertitel.
+    """Macht aus Stichwoertern/Domains Suchmuster fuer Fenstertitel.
 
     Browser zeigen im Titel den Seitentitel, nicht die URL. Aus "www.youtube.com"
-    wird deshalb zusaetzlich "youtube" abgeleitet.
+    wird deshalb zusaetzlich "youtube" abgeleitet, aber nur als ganzes Wort:
+    "bild.de" soll keine Seite ueber Bildung sperren.
     """
     needles = set()
     for keyword in keywords:
         word = keyword.strip().lower()
         if not word:
             continue
-        needles.add(word)
-        host = re.sub(r"^[a-z]+://", "", word).split("/")[0]
-        if host.startswith("www."):
-            host = host[4:]
+        host = normalize_site(word)
+        if not host:
+            continue
         labels = host.split(".")
-        if len(labels) >= 2 and " " not in host:
-            needles.add(host)
-            main = labels[-2]
-            if len(main) >= 4:
-                needles.add(main)
+        if len(labels) < 2 or " " in host:
+            needles.add(re.escape(host))
+            continue
+        needles.add(rf"(?<![\w-]){re.escape(host)}")  # "x.com" ist nicht "netflix.com"
+        if len(labels[-2]) >= 4:
+            needles.add(rf"\b{re.escape(labels[-2])}\b")
     return needles
 
 
+# Nur das letzte Vorkommen: "Opera - Wikipedia - Google Chrome" handelt wirklich von Opera
+_BROWSER_NAME = re.compile(
+    r"^(.*[-\u2013\u2014] |(?=[^-\u2013\u2014]*$))"
+    r"(?:google chrome|mozilla firefox|microsoft\u200b? edge|brave|opera|vivaldi)(?: beta| dev| canary)?(?= [-\u2013\u2014(]| priva|$)")
+
+
 def title_matches(title, needles):
-    title = title.lower()
-    return any(needle in title for needle in needles)
+    """Prueft den Seitentitel; der Name des Browsers zaehlt nicht mit ("maps.google.com" und "Google Chrome")."""
+    title = _BROWSER_NAME.sub(r"\1", title.lower())
+    return any(re.search(needle, title) for needle in needles)
 
 
 class Blocker:
     def __init__(self, exes, keywords, grace=8.0):
-        self.exes = set()
+        self.exes = {}  # exe -> Zeitpunkt, ab dem beendet statt nur um Schliessen gebeten wird
         self.needles = set()
-        self.extend(exes, keywords)
-        self.grace_until = time.monotonic() + grace
+        self.extend(exes, keywords, grace)
         self._asked = set()
         self.blocked_page = None  # (hwnd, titel) des Browserfensters mit gesperrter Seite
 
-    def extend(self, exes, keywords):
-        """Sperrt waehrend einer laufenden Sperre weitere Programme und Webseiten mit."""
-        self.exes = self.exes | {normalize_exe(e) for e in exes} - PROTECTED
+    def extend(self, exes, keywords, grace=8.0):
+        """Sperrt weitere Programme und Webseiten mit; bereits gesperrte bekommen keinen Aufschub."""
+        for exe in {normalize_exe(e) for e in exes} - PROTECTED:
+            self.exes.setdefault(exe, time.monotonic() + grace)
         self.needles = self.needles | build_needles(keywords)
 
     def tick(self):
@@ -312,16 +330,14 @@ class Blocker:
         events = []
         procs = list_processes()
         own = os.getpid()
-        hits = [(pid, name) for pid, name in procs if name.lower() in self.exes and pid != own]
-        if hits:
-            if time.monotonic() < self.grace_until:
-                new = {pid for pid, _ in hits} - self._asked
-                if new:
-                    close_windows(new)
-                    self._asked |= new
-            else:
-                killed = {name for pid, name in hits if terminate(pid)}
-                events += [f"{name} beendet" for name in sorted(killed)]
+        now = time.monotonic()
+        hits = [(pid, name, now < self.exes[name.lower()]) for pid, name in procs if name.lower() in self.exes and pid != own]
+        new = {pid for pid, _, grace in hits if grace} - self._asked
+        if new:
+            close_windows(new)
+            self._asked |= new
+        killed = {name for pid, name, grace in hits if not grace and terminate(pid)}
+        events += [f"{name} beendet" for name in sorted(killed)]
 
         previous = self.blocked_page
         self.blocked_page = self._find_blocked_page(procs) if self.needles else None
@@ -347,7 +363,7 @@ class Blocker:
 
 def parse_until(text, now=None):
     """Minuten bis zur Uhrzeit "12", "12:30" oder "12.30" (heute, sonst morgen); None bei ungueltiger Eingabe."""
-    match = re.fullmatch(r"\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?\s*", text, re.I)
+    match = re.fullmatch(r"\s*(\d{1,2})(?:[:.](\d{2}))?\s*", text)
     if not match:
         return None
     hour, minute = int(match.group(1)), int(match.group(2) or 0)
@@ -357,14 +373,13 @@ def parse_until(text, now=None):
     target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if target <= now:
         target += datetime.timedelta(days=1)
-    return (target - now).total_seconds() / 60
+    return (target.timestamp() - now.timestamp()) / 60  # beruecksichtigt die Zeitumstellung
 
 
 # --- Waechter: haelt die App waehrend einer strikten Sperre am Leben ---
 
 ERROR_ALREADY_EXISTS = 183
 SYNCHRONIZE = 0x00100000
-CREATE_NO_WINDOW = 0x08000000
 
 k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
 k32.CreateMutexW.restype = wintypes.HANDLE

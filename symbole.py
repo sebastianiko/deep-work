@@ -1,6 +1,7 @@
 """Logos der gesperrten Webseiten: direkt von der Seite geladen, danach aus dem Zwischenspeicher."""
 
 import base64
+import http.client
 import logging
 import os
 import re
@@ -54,7 +55,12 @@ def icon_links(html, base):
     """Im HTML angegebene Logos als volle Adressen, die groesseren apple-touch-icons zuerst."""
     parser = _IconLinks()
     parser.feed(html)
-    links = [urljoin(base, href) for _, href in sorted(parser.links, key=lambda link: link[0])]
+    links = []
+    for _, href in sorted(parser.links, key=lambda link: link[0]):
+        try:
+            links.append(urljoin(base, href))
+        except ValueError:  # ungueltige Adresse
+            pass
     return [link for link in links if link.startswith("https://")]
 
 
@@ -63,23 +69,28 @@ def fetch(url):
     try:
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 DeepWork"})
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            return response.read(MAX_BYTES), response.url
-    except (OSError, ValueError):
+            return response.read(MAX_BYTES + 1), response.url
+    except (OSError, ValueError, http.client.HTTPException):
         return b"", url
+
+
+def fetch_image(url):
+    data, _ = fetch(url)
+    return data if len(data) <= MAX_BYTES and image_type(data) else b""
 
 
 def download(host):
     hosts = [host] if host.startswith("www.") else [host, "www." + host]  # manche Seiten antworten nur unter www
     for name in hosts:
         for path in ("apple-touch-icon.png", "favicon.ico"):
-            data, _ = fetch(f"https://{name}/{path}")
-            if image_type(data):
+            data = fetch_image(f"https://{name}/{path}")
+            if data:
                 return data
     for name in hosts:
         page, base = fetch(f"https://{name}/")
         for link in icon_links(page.decode("utf-8", "replace"), base)[:3]:
-            data, _ = fetch(link)
-            if image_type(data):
+            data = fetch_image(link)
+            if data:
                 return data
     return b""
 
@@ -94,6 +105,8 @@ def site_icon(name, folder):
         with open(path, "rb") as fh:
             data = fh.read()
     except OSError:
+        data = b""
+    if not image_type(data):
         data = download(host)
         if data:
             try:

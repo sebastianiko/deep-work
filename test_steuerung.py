@@ -35,8 +35,8 @@ class SteuerungTest(unittest.TestCase):
         self.assertTrue(self.app.state()["sites"][0]["on"])
         self.app.toggle("programs", "ms-teams.exe", True)
         self.app.add_sites("https://www.b.de/x")
-        self.assertEqual(self.app.blocker.exes, {"ms-teams.exe", "teams.exe"})
-        self.assertIn("b.de", self.app.blocker.needles)
+        self.assertEqual(set(self.app.blocker.exes), {"ms-teams.exe", "teams.exe"})
+        self.assertTrue(sperre_core.title_matches("Start | b.de", self.app.blocker.needles))
 
     def test_strict_cannot_be_stopped_and_survives_restart(self):
         self.app.set_option("strict", True)
@@ -57,6 +57,17 @@ class SteuerungTest(unittest.TestCase):
         self.assertEqual((self.app.running, self.app.headline, self.sounds), (False, "Sperre abgelaufen", [1]))
         self.assertFalse(self.create().running)
 
+    def test_result_disappears_after_list_change(self):
+        self.app.start("30")
+        self.app.stop()
+        self.assertEqual(self.app.state()["headline"], "Sperre beendet")
+        self.app.toggle("sites", "a.de", False)
+        self.assertEqual(self.app.state()["headline"], "Bereit")
+
+    def test_icon_path_of_any_exe_in_entry(self):
+        self.app.paths = {"teams.exe": "T", "x.exe": "X"}
+        self.assertEqual([self.app.exe_path(key) for key in ("ms-teams.exe", "x.exe", "y.exe")], ["T", "X", ""])
+
     def test_input_errors(self):
         self.assertIn("Dauer", self.app.start("abc"))
         self.assertIn("Dauer", self.app.start("nan"))
@@ -68,13 +79,22 @@ class SteuerungTest(unittest.TestCase):
     def test_own_ui_cannot_be_blocked(self):
         self.assertTrue(self.app.add_program("x", "msedgewebview2.exe"))
         self.assertTrue(self.app.add_program("x", "DeepWork"))
-        self.assertEqual(sperre_core.Blocker(["deepwork", "msedgewebview2"], []).exes, set())
+        self.assertEqual(sperre_core.Blocker(["deepwork", "msedgewebview2", "explorer"], []).exes, {})
+        self.assertTrue(self.app.add_program("x", "explorer"))
+
+    def test_old_entry_for_protected_program_is_not_active(self):
+        self.app.set_all("sites", False)
+        self.app.config["programs"].append({"name": "cmd", "exes": ["cmd.exe"], "on": True})
+        self.assertIn("mindestens", self.app.start("25"))
 
     def test_search(self):
         self.app.installed = [("Spotify", "spotify.exe")]
         with mock.patch.object(sperre_core, "windowed_processes", lambda: {"excel.exe"}):
             self.assertEqual([r["exe"] for r in self.app.search("spo")["results"]], ["spotify.exe"])
             self.assertEqual([r["exe"] for r in self.app.search("team")["results"]], ["ms-teams.exe"])
+            self.assertEqual([r["exe"] for r in self.app.search("teams.exe")["results"]], ["ms-teams.exe"])
+            self.assertEqual([r["exe"] for r in self.app.search(r"C:\Prog\ms-teams.exe")["results"]], ["ms-teams.exe"])
+            self.assertEqual(self.app.search(".exe")["results"], [])
             self.assertTrue(self.app.search("foo")["results"][0]["direct"])
 
 

@@ -8,7 +8,6 @@ import unittest
 from unittest import mock
 
 import sperre_core
-import sperre_core as core
 from sperre_core import (Blocker, build_needles, list_processes, normalize_exe, parse_list, parse_sites,
                          title_matches)
 
@@ -22,6 +21,39 @@ class MatchingTest(unittest.TestCase):
 
     def test_short_domain_label_is_not_derived(self):
         self.assertFalse(title_matches("Example - Mozilla Firefox", build_needles(["x.com"])))
+
+    def test_browser_name_does_not_count(self):
+        needles = build_needles(["maps.google.com", "microsoft.com", "mozilla.org"])
+        for title in ("Wetter - Google Chrome", "Wetter \u2014 Mozilla Firefox", "Wetter \u2014 Mozilla Firefox Privater Modus",
+                      "Wetter - Profil 1 \u2013 Microsoft\u200b Edge", "Mozilla Firefox"):
+            self.assertFalse(title_matches(title, needles), title)
+        self.assertTrue(title_matches("Berlin - Google Maps - Google Chrome", needles))
+        self.assertTrue(title_matches("Google Chrome herunterladen - Google Chrome", needles))
+
+    def test_page_about_a_browser_still_matches(self):
+        for site, title in (("opera", "Opera \u2013 Wikipedia - Google Chrome"), ("opera.com", "Opera - Download - Google Chrome"),
+                            ("brave", "Merida - Brave (2012) - Rotten - Google Chrome"), ("vivaldi", "Vivaldi - Wikipedia \u2014 Mozilla Firefox")):
+            self.assertTrue(title_matches(title, build_needles([site])), title)
+        self.assertFalse(title_matches("Wetter - Google Chrome Beta", build_needles(["google.com"])))
+
+    def test_domain_is_not_found_inside_other_domain(self):
+        self.assertFalse(title_matches("Netflix.com - Google Chrome", build_needles(["x.com"])))
+        self.assertTrue(title_matches("www.x.com - Google Chrome", build_needles(["x.com"])))
+        self.assertFalse(title_matches("Jira - Google Chrome", build_needles(["?a.b", "https://?a.b"])))
+
+    def test_derived_name_only_as_whole_word(self):
+        needles = build_needles(["bild.de"])
+        self.assertFalse(title_matches("Bildung in Bayern - Google Chrome", needles))
+        self.assertTrue(title_matches("Aktuelle News | BILD.de - Google Chrome", needles))
+        self.assertTrue(title_matches("Bildung", build_needles(["bild"])))  # Stichwort: auch Wortteile
+
+    def test_parse_sites_ignores_path_query_and_port(self):
+        for text, sites in (("https://www.faz.net/aktuell/a,b-123.html", ["faz.net"]), ("https://www.welt.de/x;y=1", ["welt.de"]),
+                            ("https://a.de/x,https://b.de/y", ["a.de", "b.de"]), ("https://a.de/x, c.de", ["a.de", "c.de"]),
+                            ("https://a.de?x=1", ["a.de"]), ("a.de:8080", ["a.de"]), ("c#.net", ["c#.net"]),
+                            ("https://a.de/x, youtube; ZDF mediathek", ["a.de", "youtube", "zdf mediathek"]),
+                            ("https://a.de/,www.b.de", ["a.de", "b.de"])):
+            self.assertEqual(parse_sites(text), sites, text)
 
     def test_parse_sites_splits_pasted_links(self):
         text = "https://www.transfermarkt.de/\nhttps://www.youtube.com/watch?v=1 kicker.de, hacker news; YouTube.com"
@@ -51,7 +83,7 @@ class WatchdogTest(unittest.TestCase):
     def test_parse_until(self):
         now = datetime.datetime(2026, 1, 5, 11, 30)
         self.assertEqual(sperre_core.parse_until("12:00", now), 30)
-        self.assertEqual(sperre_core.parse_until(" 12.15 Uhr", now), 45)
+        self.assertEqual(sperre_core.parse_until(" 12.15 ", now), 45)
         self.assertEqual(sperre_core.parse_until("11", now), 23.5 * 60)  # schon vorbei -> morgen
         for bad in ("", "25:00", "12:60", "abc", "12:5"):
             self.assertIsNone(sperre_core.parse_until(bad, now))
@@ -116,15 +148,25 @@ class BlockedPageTest(unittest.TestCase):
 class ProgramPathsTest(unittest.TestCase):
     def test_paths_by_exe_name(self):
         lines = ["Word|C:\\Office\\WINWORD.EXE", "", "Ohne Ziel"]
-        self.assertEqual(core.program_paths(lines), {"winword.exe": "C:\\Office\\WINWORD.EXE"})
+        self.assertEqual(sperre_core.program_paths(lines), {"winword.exe": "C:\\Office\\WINWORD.EXE"})
 
     def test_store_app_has_path_but_no_search_entry(self):
         lines = ["|C:\\Apps\\ms-teams.exe"]
-        self.assertEqual(core.program_paths(lines), {"ms-teams.exe": "C:\\Apps\\ms-teams.exe"})
-        self.assertEqual(core.parse_program_lines(lines), [])
+        self.assertEqual(sperre_core.program_paths(lines), {"ms-teams.exe": "C:\\Apps\\ms-teams.exe"})
+        self.assertEqual(sperre_core.parse_program_lines(lines), [])
 
 
 class KillTest(unittest.TestCase):
+    def test_added_program_gets_its_own_grace(self):
+        asked, killed = [], []
+        with mock.patch.multiple(sperre_core, list_processes=lambda: [(1, "a.exe"), (2, "b.exe")],
+                                 close_windows=asked.append, terminate=lambda pid: not killed.append(pid)):
+            blocker = Blocker(["a.exe"], [], grace=0)
+            blocker.tick()
+            blocker.extend(["a.exe", "b.exe"], [])
+            blocker.tick()
+        self.assertEqual((asked, killed), ([{2}], [1, 1]))
+
     def test_blocked_process_is_terminated_after_grace(self):
         tmp = tempfile.mkdtemp()
         exe = os.path.join(tmp, "sperre_testproc.exe")

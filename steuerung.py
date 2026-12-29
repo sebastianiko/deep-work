@@ -64,7 +64,7 @@ class Steuerung:
                 "version": self.version,
                 "programs": [{"key": p["exes"][0], "name": p["name"], "detail": program_label(p), "on": p["on"]}
                              for p in config["programs"]],
-                "sites": [{"key": s["name"], "name": s["name"], "detail": "", "on": s["on"]}
+                "sites": [{"key": s["name"], "name": s["name"], "on": s["on"]}
                           for s in config["sites"]],
                 "minutes": config["minutes"], "quick": QUICK_MINUTES, "strict": config["strict"],
                 "theme": config["theme"], "zoom": config["zoom"],
@@ -100,19 +100,21 @@ class Steuerung:
     # --- Listen ---
 
     def _items(self, kind):
-        return self.config["programs" if kind == "programs" else "sites"]
+        return self.config[kind]
 
     @staticmethod
     def _matches(kind, item, key):
         return key in item["exes"] if kind == "programs" else item["name"] == key
 
     def _lists_changed(self):
-        if self.running:  # waehrend der Sperre neu Angehaktes sofort mitsperren
-            self.blocker.extend(self._active_exes(), self._active_sites())
+        if self.running:  # waehrend der Sperre neu Eingeschaltetes mitsperren
+            self.blocker.extend(self._active_exes(), self._active_sites(), GRACE_SECONDS)
+        else:  # Ergebnis der letzten Sperre ausblenden
+            self.headline, self.info = "Bereit", ""
         self._changed()
 
     def toggle(self, kind, key, on):
-        """Bei laufender Sperre lassen sich Eintraege nur noch anhaken, nicht mehr loesen."""
+        """Bei laufender Sperre lassen sich Eintraege nur noch ein-, nicht mehr ausschalten."""
         with self.lock:
             if self.running and not on:
                 return
@@ -171,6 +173,12 @@ class Steuerung:
         with self.lock:
             self._changed(save=False)
 
+    def exe_path(self, key):
+        """Pfad des ersten gefundenen Programms eines Listeneintrags (oder einer einzelnen exe), sonst ""."""
+        with self.lock:
+            exes = next((list(item["exes"]) for item in self.config["programs"] if key in item["exes"]), [key])
+        return next((self.paths[exe] for exe in exes if exe in self.paths), "")
+
     def search(self, query):
         """Startmenue-Programme, laufende Programme mit Fenster und Eintraege der Liste."""
         query = query.strip()
@@ -180,22 +188,25 @@ class Steuerung:
         known = {exe for _, exe in index}
         index += [(exe[:-4], exe) for exe in sorted(core.windowed_processes() - known - core.SKIP_EXES)]
         found = core.search_programs(index, query)
+        stem = os.path.basename(query.strip('"')).lower().removesuffix(".exe")
         with self.lock:
             programs = [(item["name"], list(item["exes"])) for item in self.config["programs"]]
-        for name, exes in programs:  # bereits in der Liste: ebenfalls auffindbar, Auswahl hakt sie an
-            if query.lower() in name.lower() and not set(exes) & {exe for _, exe in found}:
+        for name, exes in programs:  # bereits in der Liste: ebenfalls auffindbar, Auswahl schaltet sie ein
+            hit = stem and (stem in name.lower() or any(exe.startswith(stem) for exe in exes))
+            if hit and not set(exes) & {exe for _, exe in found}:
                 found.insert(0, (name, exes[0]))
         results = [{"name": name, "exe": exe, "direct": False} for name, exe in found]
         exe = core.normalize_exe(query)
         taken = {exe for _, exes in programs for exe in exes} | {exe for _, exe in found} | core.PROTECTED
-        if (query.lower().endswith(".exe") or not found) and exe not in taken:
+        if (query.lower().endswith(".exe") or not found) and exe not in taken | {".exe"}:
             results.append({"name": exe[:-4], "exe": exe, "direct": True})
         return {"results": results, "loading": self.installed is None}
 
     # --- Sperre ---
 
     def _active_exes(self):
-        return [exe for item in self.config["programs"] if item["on"] for exe in item["exes"]]
+        return [exe for item in self.config["programs"] if item["on"] for exe in item["exes"]
+                if exe not in core.PROTECTED]
 
     def _active_sites(self):
         return [item["name"] for item in self.config["sites"] if item["on"]]
@@ -245,7 +256,7 @@ class Steuerung:
         self._changed()
 
     def tick(self):
-        """Ein Pruefdurchlauf; liefert (fenster, titel) der gesperrten Seite im Vordergrund oder None."""
+        """Ein Pruefdurchlauf; liefert (fenster, titel) der gesperrten Seite oder None."""
         with self.lock:
             if not self.running:
                 return None

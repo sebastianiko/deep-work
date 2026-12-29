@@ -2,11 +2,10 @@
 .venv/
 build/
 dist/
-_internal/
 *.exe
 *.spec
 __pycache__/
 *.pyc
 
-# Persoenliche Einstellungen und laufender Sperrstatus
+# Persoenliche Einstellungen, falls ein Testordner im Projekt liegt
 config.json

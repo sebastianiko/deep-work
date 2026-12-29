@@ -74,7 +74,7 @@ def unique(items):
 
 
 def migrate(raw):
-    """Wandelt das alte Format (Voreinstellungen, Textfelder, Verlauf) in Haekchen-Listen um."""
+    """Wandelt das alte Format (Voreinstellungen, Textfelder, Verlauf) in Listen mit Schaltern um."""
     presets = raw.get("presets", [p["name"] for p in DEFAULT_PROGRAMS if p["on"]])
     programs = [dict(p, on=p["name"] in presets) for p in DEFAULT_PROGRAMS]
     known = {exe for p in programs for exe in p["exes"]} | {"chrome.exe", "msedge.exe"}
