@@ -15,9 +15,12 @@ from ctypes import wintypes
 import sperre_core as core
 from daten import CONFIG_NAME, data_dir, import_legacy, legacy_dirs
 from steuerung import Steuerung
+from symbole import forget_site, site_icon
 
 APP_ID = "DeepWork.App"  # AppUserModelID; steht genauso in installer.iss
 DATA_DIR = data_dir()
+CACHE_DIR = os.environ.get("DEEPWORK_DIR") or os.path.join(os.environ["LOCALAPPDATA"], "DeepWork")
+LOGO_DIR = os.path.join(CACHE_DIR, "logos")
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 APP_MUTEX, WATCH_MUTEX = core.mutex_names(os.environ.get("DEEPWORK_DIR"))
 COLORS = {
@@ -122,6 +125,8 @@ class HauptApi:
 
     def remove(self, kind, key):
         self._steuerung.remove(kind, key)
+        if kind == "sites" and not self._steuerung.running:
+            forget_site(key, LOGO_DIR)
 
     def add_program(self, name, exe):
         return self._steuerung.add_program(name, exe)
@@ -132,8 +137,10 @@ class HauptApi:
     def search(self, query):
         return self._steuerung.search(query)
 
-    def icon(self, exe):
-        return exe_icon(self._steuerung.paths.get(exe, ""))
+    def icon(self, kind, key):
+        if kind == "sites":
+            return site_icon(key, LOGO_DIR)
+        return exe_icon(self._steuerung.paths.get(key, ""))
 
     def set_option(self, key, value):
         self._steuerung.set_option(key, value)
@@ -392,16 +399,11 @@ class App:
             ):
                 threading.Thread(target=target, args=args, daemon=True).start()
 
-        cache = os.path.join(
-            os.environ.get("DEEPWORK_DIR")
-            or os.path.join(os.environ["LOCALAPPDATA"], "DeepWork"),
-            "webview",
-        )
         self.webview.start(
             background,
             gui="edgechromium",
             private_mode=False,
-            storage_path=cache,
+            storage_path=os.path.join(CACHE_DIR, "webview"),
             icon=os.path.join(RESOURCE_DIR, "icon.ico"),
         )
 

@@ -13,5 +13,6 @@ Sperrt Programme und Webseiten für eine festgelegte Zeit (nur Windows, ohne Adm
 | `ui/` | Oberfläche in HTML/CSS/JS |
 | `steuerung.py` | Listen und Ablauf der Sperre |
 | `sperre_core.py` | Windows-Funktionen, Prozesse, Wächter |
+| `symbole.py` | Logos der Webseiten, direkt von der Seite geladen (Zwischenspeicher: `%LOCALAPPDATA%\DeepWork\logos`) |
 | `daten.py` | Laden, Speichern, Umzug alter Einstellungen |
 | `installer.iss`, `version_info.txt` | Installer und Versionsnummer |

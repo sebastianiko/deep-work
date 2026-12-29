@@ -51,6 +51,7 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,Deep Work}"; Flags:
 [UninstallDelete]
 ; nur der Zwischenspeicher der Oberflaeche - die Einstellungen in %APPDATA%\DeepWork bleiben erhalten
 Type: filesandordirs; Name: "{localappdata}\DeepWork\webview"
+Type: filesandordirs; Name: "{localappdata}\DeepWork\logos"
 
 [Code]
 // Version 1 kennzeichnete sich mit einem aus dem Programmordner abgeleiteten Namen.

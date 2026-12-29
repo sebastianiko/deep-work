@@ -153,7 +153,7 @@ main { max-width: 480px; margin: 0 auto; padding: 0 20px 28px; }
   flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--raised);
   color: var(--muted); font-weight: 600;
 }
-.badge img { width: 24px; height: 24px; }
+.badge img { width: 24px; height: 24px; border-radius: 5px; }
 .row .remove { order: -1; font-size: 11px; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); opacity: 0; }
 .row:hover .remove, .row:focus-within .remove { opacity: 1; }
 .row .remove:hover { background: var(--raised); color: var(--error); }
@@ -399,14 +399,15 @@ function summary() {
 const icons = new Map();
 function badge(kind, name, exe) {
   const node = make("span", "badge", name.trim().charAt(0).toUpperCase());
-  if (kind === "programs") loadIcon(node, exe);
+  if (kind === "programs") loadIcon(node, kind, exe);
   return node;
 }
-async function loadIcon(node, exe) {
-  if (!icons.get(exe)) icons.set(exe, await call("icon", exe));
-  if (!icons.get(exe)) return;
+async function loadIcon(node, kind, key) {
+  const id = kind + "/" + key;
+  if (!icons.get(id)) icons.set(id, await call("icon", kind, key));
+  if (!icons.get(id)) return;
   const image = make("img");
-  image.src = icons.get(exe); image.alt = "";
+  image.src = icons.get(id); image.alt = "";
   node.replaceChildren(image);
 }
 
@@ -420,9 +421,9 @@ function renderList(kind) {
     box.checked = item.on; box.disabled = fixed; box.hidden = fixed;
     row.querySelector(".lock").hidden = !fixed;
     row.querySelector(".remove").hidden = state.running;
-    if (state.icons && !row.dataset.icon && kind === "programs") {
+    if (!row.dataset.icon && (kind === "sites" || state.icons)) {
       row.dataset.icon = 1;
-      loadIcon(row.querySelector(".badge"), item.key);
+      loadIcon(row.querySelector(".badge"), kind, item.key);
     }
     return row;
   });
