@@ -312,19 +312,20 @@ class Blocker:
                 events += [f"{name} beendet" for name in sorted(killed)]
 
         previous = self.blocked_page
-        self.blocked_page = self._find_blocked_page(procs, own) if self.needles else None
+        self.blocked_page = self._find_blocked_page(procs) if self.needles else None
         if self.blocked_page and self.blocked_page != previous:
             events.append(f"Seite gesperrt: {self.blocked_page[1][:60]}")
         return events
 
-    def _find_blocked_page(self, procs, own):
+    def _find_blocked_page(self, procs):
         names = {pid: name.lower() for pid, name in procs}
         hwnd, pid, title = foreground_window()
         if hwnd and names.get(pid) in BROWSERS:
-            return (hwnd, title) if title_matches(title, self.needles) else None
-        # Liegt der Fokus auf unserem Sperrbildschirm, bleibt die Sperre bestehen,
-        # solange das verdeckte Browserfenster noch die gesperrte Seite zeigt.
-        if self.blocked_page and pid == own:
+            if title_matches(title, self.needles):
+                return (hwnd, title)
+        # Auch wenn ein anderes Fenster vorn ist, bleibt die Seite verdeckt,
+        # solange das Browserfenster sie noch zeigt.
+        if self.blocked_page:
             old = self.blocked_page[0]
             title = window_title(old)
             if window_usable(old) and title_matches(title, self.needles):

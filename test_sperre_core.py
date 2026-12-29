@@ -103,11 +103,13 @@ class BlockedPageTest(unittest.TestCase):
         self.run_tick(blocker, (99, os.getpid(), ""), covered_title="Jira - Mozilla Firefox")
         self.assertIsNone(blocker.blocked_page)
 
-    def test_switching_to_other_app_releases_overlay(self):
+    def test_page_stays_covered_behind_other_app(self):
         blocker = Blocker([], ["youtube.com"], grace=0)
         self.run_tick(blocker, (1, 10, "Mix - YouTube - Mozilla Firefox"))
         self.run_tick(blocker, (2, 20, "Dokument1 - Word"), covered_title="Mix - YouTube - Mozilla Firefox")
-        self.assertIsNone(blocker.blocked_page)
+        self.assertEqual(blocker.blocked_page[0], 1)
+        self.run_tick(blocker, (2, 20, "Dokument1 - Word"), covered_title="Mix - YouTube - Mozilla Firefox", usable=False)
+        self.assertIsNone(blocker.blocked_page)  # minimiert oder geschlossen
 
 
 class KillTest(unittest.TestCase):

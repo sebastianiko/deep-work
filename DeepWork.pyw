@@ -53,6 +53,8 @@ u32.SetWindowPos.argtypes = [
     ctypes.c_int,
     wintypes.UINT,
 ]
+u32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+u32.GetWindow.restype = wintypes.HWND
 u32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 u32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
 dwm.DwmSetWindowAttribute.argtypes = [
@@ -62,9 +64,12 @@ dwm.DwmSetWindowAttribute.argtypes = [
     wintypes.DWORD,
 ]
 
-SW_HIDE, SW_SHOWNORMAL, SW_SHOWMAXIMIZED, SW_MINIMIZE, SW_RESTORE = 0, 1, 3, 6, 9
+SW_SHOWNORMAL, SW_SHOWMAXIMIZED, SW_MINIMIZE, SW_RESTORE = 1, 3, 6, 9
 GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x80, 0x40000
-HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW = -1, 0x10, 0x40
+WS_EX_TOPMOST, GW_HWNDPREV = 0x8, 3
+HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
+SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE = 0x1, 0x4, 0x10
+PARKED = (-32000, -32000)  # Lage des Sperrbildschirms, solange er nicht gebraucht wird
 SM_SHUTTINGDOWN = 0x2000
 
 
@@ -154,7 +159,8 @@ class App:
             "Deep Work – Seite gesperrt",
             html=read_ui("overlay.html"),
             js_api=OverlayApi(self),
-            hidden=True,
+            x=PARKED[0],
+            y=PARKED[1],
             frameless=True,
             easy_drag=False,
             on_top=True,
@@ -273,20 +279,35 @@ class App:
             self.page = page
             self.wake.set()
 
+    def hide_overlay(self):
+        """Parkt den Sperrbildschirm ausserhalb aller Monitore.
+
+        Wirklich verstecken geht nicht: Die Webansicht hielte sich dann auch nach dem
+        Einblenden fuer unsichtbar und zeichnete nur eine leere Flaeche.
+        """
+        flags = SWP_NOACTIVATE | SWP_NOSIZE
+        u32.SetWindowPos(self.hwnd(self.overlay), HWND_NOTOPMOST, *PARKED, 0, 0, flags)
+
     def update_overlay(self, shown):
         page = self.page
-        hwnd = self.hwnd(self.overlay)
         if not page:
             if shown:
-                u32.ShowWindow(hwnd, SW_HIDE)
+                self.hide_overlay()
             return None
         if page != shown:
             end = self.steuerung.config["session_end"] * 1000
             self.overlay.run_js(f"show({json.dumps(page[1])}, {end})")
-        x, y, width, height = core.window_rect(page[0])
-        u32.SetWindowPos(
-            hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW
-        )
+        overlay, browser = self.hwnd(self.overlay), page[0]
+        flags = SWP_NOACTIVATE
+        if u32.GetForegroundWindow() == browser:
+            after = HWND_TOPMOST
+        else:  # direkt ueber den Browser, damit andere Programme davor liegen koennen
+            after = u32.GetWindow(browser, GW_HWNDPREV)
+            if after == overlay:
+                after, flags = None, flags | SWP_NOZORDER
+            elif not after or u32.GetWindowLongW(after, GWL_EXSTYLE) & WS_EX_TOPMOST:
+                after = HWND_NOTOPMOST
+        u32.SetWindowPos(overlay, after, *core.window_rect(browser), flags)
         return page
 
     def close_blocked_tab(self):
@@ -317,6 +338,8 @@ class App:
         """Traegt Aenderungen an Zustand und Sperrbildschirm in die Oberflaeche."""
         self.window.events.loaded.wait()
         self.overlay.events.loaded.wait()
+        if u32.GetForegroundWindow() == self.hwnd(self.overlay):  # beim Start nach vorn geraten
+            u32.SetForegroundWindow(self.hwnd(self.window))
         version, shown = None, None
         while not self.quitting:
             try:
