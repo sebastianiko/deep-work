@@ -10,6 +10,8 @@ import sys
 import time
 from ctypes import wintypes
 
+# Die eigene Oberflaeche: darf nie auf der Sperrliste landen
+PROTECTED = {"", "deepwork.exe", "msedgewebview2.exe"}
 BROWSERS = {"firefox.exe", "chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
 
 TH32CS_SNAPPROCESS = 0x2
@@ -143,7 +145,7 @@ def windowed_processes():
 
 
 SKIP_EXES = {
-    "deepwork.exe", "update.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "msiexec.exe", "explorer.exe", "rundll32.exe",
+    "deepwork.exe", "msedgewebview2.exe", "update.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "msiexec.exe", "explorer.exe", "rundll32.exe",
     "wscript.exe", "cscript.exe", "chrome_proxy.exe", "msedge_proxy.exe", "python.exe", "pythonw.exe",
     "py.exe", "pyw.exe", "control.exe", "mmc.exe", "applicationframehost.exe", "textinputhost.exe",
     "systemsettings.exe", "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe",
@@ -281,11 +283,17 @@ def title_matches(title, needles):
 
 class Blocker:
     def __init__(self, exes, keywords, grace=8.0):
-        self.exes = {normalize_exe(e) for e in exes} - {"", "deepwork.exe"}
-        self.needles = build_needles(keywords)
+        self.exes = set()
+        self.needles = set()
+        self.extend(exes, keywords)
         self.grace_until = time.monotonic() + grace
         self._asked = set()
         self.blocked_page = None  # (hwnd, titel) des Browserfensters mit gesperrter Seite
+
+    def extend(self, exes, keywords):
+        """Sperrt waehrend einer laufenden Sperre weitere Programme und Webseiten mit."""
+        self.exes = self.exes | {normalize_exe(e) for e in exes} - PROTECTED
+        self.needles = self.needles | build_needles(keywords)
 
     def tick(self):
         """Ein Pruefdurchlauf. Liefert eine Liste lesbarer Ereignisse."""
@@ -349,15 +357,24 @@ k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
 k32.CreateMutexW.restype = wintypes.HANDLE
 k32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
 k32.OpenMutexW.restype = wintypes.HANDLE
-u32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
-u32.FindWindowW.restype = wintypes.HWND
-u32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+k32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+k32.CreateEventW.restype = wintypes.HANDLE
+k32.SetEvent.argtypes = [wintypes.HANDLE]
+k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+k32.WaitForSingleObject.restype = wintypes.DWORD
+u32.AllowSetForegroundWindow.argtypes = [wintypes.DWORD]
 
 
-def mutex_names(app_dir):
-    """Namen der Kennzeichen (App, Waechter), an denen sich beide Prozesse gegenseitig erkennen."""
-    suffix = hashlib.md5(os.path.normcase(os.path.abspath(app_dir)).encode()).hexdigest()[:10]
-    return f"DeepWork.App.{suffix}", f"DeepWork.Watch.{suffix}"
+def mutex_names(data_dir=None):
+    """Namen der Kennzeichen (App, Waechter), an denen sich beide Prozesse gegenseitig erkennen.
+
+    Der Installer (installer.iss) prueft die Namen ohne Zusatz; ein eigener
+    Datenordner (Tests) bekommt eigene Namen.
+    """
+    suffix = ""
+    if data_dir:
+        suffix = "." + hashlib.md5(os.path.normcase(os.path.abspath(data_dir)).encode()).hexdigest()[:10]
+    return f"DeepWork.App{suffix}", f"DeepWork.Watch{suffix}"
 
 
 def acquire_mutex(name):
@@ -389,12 +406,20 @@ def spawn_detached(command):
     subprocess.Popen(["cmd", "/c", "start", "", *command], creationflags=CREATE_NO_WINDOW, close_fds=True)
 
 
-def show_window(title):
-    """Holt das Fenster einer bereits laufenden Instanz nach vorn."""
-    hwnd = u32.FindWindowW("TkTopLevel", title)
-    if hwnd:
-        u32.ShowWindow(hwnd, 9)
-        u32.SetForegroundWindow(hwnd)
+def request_show(app_mutex):
+    """Bittet die bereits laufende Instanz, ihr Fenster nach vorn zu holen."""
+    handle = k32.CreateEventW(None, False, False, app_mutex + ".Show")
+    if handle:
+        u32.AllowSetForegroundWindow(0xFFFFFFFF)
+        k32.SetEvent(handle)
+        k32.CloseHandle(handle)
+
+
+def wait_for_show_requests(app_mutex, callback):
+    """Ruft callback bei jedem weiteren Startversuch auf (laeuft endlos, fuer einen Hintergrundthread)."""
+    handle = k32.CreateEventW(None, False, False, app_mutex + ".Show")
+    while handle and k32.WaitForSingleObject(handle, 0xFFFFFFFF) == 0:
+        callback()
 
 
 def strict_session_active(config_path):

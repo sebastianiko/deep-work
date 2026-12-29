@@ -1,4 +1,5 @@
-# Build-Ergebnisse (werden mit build.ps1 erzeugt)
+# Build-Umgebung und -Ergebnisse (werden mit build.bat erzeugt)
+.venv/
 build/
 dist/
 _internal/
