@@ -6,6 +6,7 @@ import json
 import logging
 import logging.handlers
 import os
+import re
 import sys
 import threading
 import time
@@ -98,6 +99,11 @@ def shutting_down():
 def read_ui(name):
     with open(os.path.join(RESOURCE_DIR, "ui", name), encoding="utf-8") as fh:
         return fh.read()
+
+
+def app_version():
+    with open(os.path.join(RESOURCE_DIR, "version_info.txt"), encoding="utf-8") as fh:
+        return re.search(r"'ProductVersion', '([\d.]+)'", fh.read()).group(1)
 
 
 def exe_icon(path):
@@ -194,7 +200,7 @@ class App:
         )
         self.window = webview.create_window(
             "Deep Work",
-            html=read_ui("index.html"),
+            html=read_ui("index.html").replace("{{version}}", app_version()),
             js_api=HauptApi(self),
             width=520,
             height=860,

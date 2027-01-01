@@ -2,7 +2,7 @@
 
 Sperrt Programme und Webseiten für eine festgelegte Zeit (nur Windows, ohne Adminrechte).
 
-- **Bauen:** `build.bat` erzeugt `dist\DeepWork-Setup.exe`. Nötig sind Python 3.14 und Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
+- **Bauen:** `build.bat` erzeugt `dist\DeepWork-Setup-<Version>.exe`. Die Versionsnummer steht in `version_info.txt`. Nötig sind Python 3.14 und Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
 - **Direkt starten:** `.venv\Scripts\pythonw DeepWork.pyw`
 - **Einstellungen:** `%APPDATA%\DeepWork\config.json`, Protokoll daneben in `deepwork.log`. Beim ersten Start werden alte Einstellungen kopiert (`daten.py`). Eine Deinstallation löscht sie nicht.
 - **Zum Testen:** Mit der Umgebungsvariable `DEEPWORK_DIR` nutzt die App einen anderen Datenordner und lässt die echten Einstellungen in Ruhe.

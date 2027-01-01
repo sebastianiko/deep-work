@@ -1,5 +1,5 @@
 @echo off
-rem Baut Deep Work komplett: Umgebung, Tests, DeepWork.exe und dist\DeepWork-Setup.exe
+rem Baut Deep Work komplett: Umgebung, Tests, DeepWork.exe und den Installer in dist
 rem Aufruf per Doppelklick; "build.bat nopause" wartet am Ende nicht auf eine Taste.
 setlocal
 cd /d "%~dp0"
@@ -18,7 +18,7 @@ echo [2/4] Tests ...
 echo [3/4] DeepWork.exe bauen ...
 "%PY%" -m PyInstaller --noconfirm --clean --log-level WARN --windowed --onedir --name DeepWork ^
     --icon "%~dp0icon.ico" --version-file "%~dp0version_info.txt" ^
-    --add-data "%~dp0icon.ico;." --add-data "%~dp0ui;ui" ^
+    --add-data "%~dp0icon.ico;." --add-data "%~dp0ui;ui" --add-data "%~dp0version_info.txt;." ^
     --distpath build\dist --workpath build\work --specpath build DeepWork.pyw || goto :error
 
 echo [4/4] Installer bauen ...
@@ -33,7 +33,7 @@ if not defined ISCC (
 "%ISCC%" /Q installer.iss || goto :error
 
 echo.
-echo Fertig: %~dp0dist\DeepWork-Setup.exe
+echo Fertig, der Installer liegt in %~dp0dist
 if /i not "%~1"=="nopause" pause
 exit /b 0
 

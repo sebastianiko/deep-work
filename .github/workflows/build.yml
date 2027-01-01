@@ -26,8 +26,13 @@ jobs:
         run: |
           python -m venv .venv || exit /b 1
           call build.bat nopause
+      - name: Versionsnummer
+        id: version
+        shell: pwsh
+        run: |
+          "name=$((Get-Item dist/DeepWork-Setup-*.exe).BaseName)" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         with:
-          name: DeepWork-Setup
-          path: dist/DeepWork-Setup.exe
+          name: ${{ steps.version.outputs.name }}
+          path: dist/DeepWork-Setup-*.exe
           if-no-files-found: error

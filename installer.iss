@@ -19,7 +19,7 @@ SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName=Deep Work
 OutputDir=dist
-OutputBaseFilename=DeepWork-Setup
+OutputBaseFilename=DeepWork-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 ; Solange die App oder der Waechter einer strikten Sperre laeuft, wird weder installiert noch deinstalliert.
