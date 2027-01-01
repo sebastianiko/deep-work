@@ -110,6 +110,23 @@ class SteuerungTest(unittest.TestCase):
         self.assertEqual((self.app.running, self.sounds[-1]), (False, "done"))
         self.assertEqual(self.app.state()["breaks"], [])
 
+    def test_skip_break_jumps_to_end_of_break(self):
+        self.app.set_option("strict", True)
+        self.pomodoro("180")
+        self.app.skip_break()  # ausserhalb einer Pause wirkungslos
+        self.assertAlmostEqual(self.app.config["session_end"] - time.time(), 180 * 60, delta=2)
+        self.move(31 * 60)
+        self.app.tick()
+        self.app.skip_break()
+        self.app.skip_break()  # Doppelklick
+        config = self.app.config
+        self.assertAlmostEqual(config["session_end"] - time.time(), 145 * 60, delta=2)
+        self.assertAlmostEqual(config["session_end"] - config["session_start"], 180 * 60, delta=2)
+        self.assertAlmostEqual(config["session_breaks"][1][0] - time.time(), 25 * 60, delta=2)
+        self.app.tick()
+        self.assertEqual((self.app.running, self.app.resting, self.sounds), (True, False, ["break", "resume"]))
+        self.assertFalse(self.create().resting)
+
     def test_restart_during_break_keeps_break(self):
         self.pomodoro()
         self.move(31 * 60)

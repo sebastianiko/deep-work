@@ -113,6 +113,7 @@ main { max-width: 480px; margin: 0 auto; padding: 0 20px 28px; }
 .summary { margin-top: 10px; text-align: center; min-height: 20px; }
 .hero > .running-only { gap: 14px; padding-top: 6px; }
 #info { text-align: center; overflow-wrap: anywhere; }
+body:not(.resting) #skip { display: none; }
 .strict-note { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-weight: 600; }
 .error { color: var(--error); font-weight: 600; text-align: center; margin-top: 10px; }
 
@@ -245,7 +246,6 @@ dialog button { width: 100%; }
       </div>
       <div class="center running-only">
         <span id="clock" class="big"></span>
-        <span id="ends" class="muted"></span>
         <span id="phase"></span>
       </div>
     </div>
@@ -271,6 +271,7 @@ dialog button { width: 100%; }
     </div>
     <div class="running-only">
       <p id="info" class="muted"></p>
+      <button id="skip" class="primary">Pause überspringen</button>
       <button id="stop" class="secondary">Sperre beenden</button>
       <p id="strict-note" class="strict-note"><span class="icon">&#xE72E;</span>Strikt bis zum Ende</p>
     </div>
@@ -612,7 +613,6 @@ function tick() {
   const two = value => String(value).padStart(2, "0"), hours = Math.floor(seconds / 3600);
   const rest = `${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
   $("clock").textContent = hours ? `${hours}:${rest}` : rest;
-  $("ends").textContent = "bis " + clockText(new Date(state.end)) + " Uhr";
   const now = Date.now(), current = state.breaks.find(([from, to]) => from <= now && now < to);
   const next = current ? current[1] : state.breaks.find(([from]) => from > now)?.[0];
   const wait = Math.ceil((next - now) / 1000);
@@ -692,6 +692,7 @@ function askStop(quit) {
     : "Programme und Webseiten sind dann sofort wieder frei.";
   if (!$("confirm").open) $("confirm").showModal();
 }
+$("skip").onclick = () => call("skip_break");
 $("stop").onclick = () => askStop(false);
 $("confirm-no").onclick = () => $("confirm").close();
 $("confirm-yes").onclick = () => { $("confirm").close(); call(quitAfter ? "stop_and_quit" : "stop"); };

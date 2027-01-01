@@ -275,6 +275,25 @@ class Steuerung:
         now = time.time()
         return next((item for item in self.config["session_breaks"] if item[0] <= now < item[1]), None)
 
+    def _switch_rest(self):
+        self.resting = not self.resting
+        self._block(GRACE_SECONDS)
+        self._play("break" if self.resting else "resume")
+
+    def skip_break(self):
+        """Beendet die laufende Pause sofort. Der Rest der Pause entfaellt, die Sperre endet also um ihn frueher."""
+        with self.lock:
+            current = self._current_break() if self.running else None
+            if not current:
+                return
+            # Den ganzen Plan vorziehen: Anzeige und Ring springen damit genau an das Ende der Pause
+            rest = current[1] - time.time()
+            self.config["session_start"] -= rest
+            self.config["session_end"] -= rest
+            self.config["session_breaks"] = [[begin - rest, end - rest] for begin, end in self.config["session_breaks"]]
+            self.resting = True  # auch wenn der Pruefdurchlauf den Beginn der Pause noch nicht bemerkt hat
+            self._switch_rest()
+
     def break_warning(self):
         """Ende der laufenden Pause, sobald es kurz bevorsteht und der Hinweis nicht weggeklickt ist, sonst None."""
         with self.lock:
@@ -326,9 +345,7 @@ class Steuerung:
             if self.config["strict"]:
                 self.on_strict()
             if self.resting != (self._current_break() is not None):
-                self.resting = not self.resting
-                self._block(GRACE_SECONDS)
-                self._play("break" if self.resting else "resume")
+                self._switch_rest()
             if self.resting:
                 return None
             had_page = self.blocker.blocked_page

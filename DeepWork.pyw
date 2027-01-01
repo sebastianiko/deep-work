@@ -164,6 +164,9 @@ class HauptApi:
     def start(self, minutes, until):
         return self._steuerung.start(minutes, until)
 
+    def skip_break(self):
+        self._steuerung.skip_break()
+
     def stop(self):
         self._steuerung.stop()
 
