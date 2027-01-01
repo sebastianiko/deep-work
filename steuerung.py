@@ -45,8 +45,8 @@ class Steuerung:
         self.lock = threading.RLock()
         self.config = load_config(folder)
         self.blocker = None
-        self.blocked = 0
         self.info = ""
+        self.info_until = 0  # danach verschwindet der Hinweis auf das Schliessen der Programme
         self.headline = "Bereit"
         self.version = 0
         self.installed = None  # None = wird noch geladen
@@ -255,7 +255,6 @@ class Steuerung:
 
     def _begin(self, end_time, grace):
         self.config["session_end"] = end_time
-        self.blocked = 0
         self.headline = "Sperre läuft"
         self.resting = self._current_break() is not None
         self._block(grace)
@@ -266,6 +265,7 @@ class Steuerung:
             self.info = "Programme und Webseiten sind in der Pause frei."
         else:
             self.info = "Laufende Programme werden in wenigen Sekunden geschlossen." if grace else ""
+        self.info_until = time.monotonic() + grace
         self._changed()
 
     # --- Pausen und Toene ---
@@ -310,7 +310,7 @@ class Steuerung:
         self.config["session_end"] = 0
         self.config["session_breaks"] = []
         self.headline = text
-        self.info = f"Blockiert: {self.blocked}" if self.blocked else ""
+        self.info = ""
         self._changed()
 
     def tick(self):
@@ -335,9 +335,8 @@ class Steuerung:
             # Ein neuer Titel derselben Seite zaehlt als Ereignis, soll aber nicht erneut toenen
             if any(event.endswith(" beendet") for event in events) or (self.blocker.blocked_page and not had_page):
                 self._play_blocked()
-            if events:
-                self.blocked += len(events)
-                self.info = f"Blockiert: {self.blocked} · zuletzt: {events[-1]}"
+            if self.info and time.monotonic() >= self.info_until:
+                self.info = ""
                 self._changed(save=False)
             return self.blocker.blocked_page
 

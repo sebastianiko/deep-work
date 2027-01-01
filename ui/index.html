@@ -536,7 +536,7 @@ function apply(next) {
 }
 
 function summary() {
-  if (state.headline !== "Bereit") return [state.headline, state.info].filter(Boolean).join(" · ");
+  if (state.headline !== "Bereit") return state.headline;
   const names = [...state.programs, ...state.sites].filter(item => item.on).map(item => item.name);
   if (!names.length) return "Wähle unten aus, was gesperrt werden soll";
   return "Sperrt " + (names.length > 3 ? names.slice(0, 2).join(", ") + ` und ${names.length - 2} weitere`

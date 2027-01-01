@@ -142,6 +142,14 @@ class SteuerungTest(unittest.TestCase):
         self.assertEqual((self.app.config["pause"], self.app.config["pomodoro"]), (10, False))
         self.assertEqual(self.app.state()["breaks"], [])
 
+    def test_closing_hint_disappears_and_hits_are_not_listed(self):
+        self.app.start("30")
+        self.assertIn("geschlossen", self.app.state()["info"])
+        self.app.info_until = 0
+        with mock.patch.object(self.app.blocker, "tick", lambda: ["x.exe beendet"]):
+            self.app.tick()
+        self.assertEqual(self.app.state()["info"], "")
+
     def test_result_disappears_after_list_change(self):
         self.app.start("30")
         self.app.stop()
