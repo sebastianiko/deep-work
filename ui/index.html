@@ -63,11 +63,12 @@ main { max-width: 480px; margin: 0 auto; padding: 0 20px 28px; }
 .dial circle { fill: none; }
 .track { stroke: var(--track); stroke-width: 12; }
 .arc {
-  stroke: var(--accent); stroke-width: 12; stroke-linecap: round; stroke-dasharray: 100 200;
-  transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset .6s var(--ease);
+  stroke: var(--accent); stroke-width: 12; stroke-linecap: round;
+  transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .6s var(--ease), stroke-dashoffset .6s var(--ease);
 }
 #rests circle { stroke: var(--rest); stroke-width: 12; transform: rotate(-90deg); transform-origin: center; }
-#rests circle.tip { stroke-linecap: round; }
+#done { stroke: color-mix(in srgb, var(--accent) 35%, var(--track)); }
+#rests circle.past { stroke: color-mix(in srgb, var(--rest) 35%, var(--track)); }
 .resting .dial::before { background: radial-gradient(closest-side, #2fb5a833, transparent); }
 .ticks line { stroke: var(--edge); stroke-width: 1.5; stroke-linecap: round; opacity: .35; }
 .ticks line.hour { opacity: .9; stroke-width: 2; }
@@ -75,7 +76,7 @@ main { max-width: 480px; margin: 0 auto; padding: 0 20px 28px; }
 .running .ticks { opacity: 0; }
 .knob { transform-origin: 140px 140px; transition: transform .6s var(--ease), opacity .3s; }
 .knob circle { fill: #fff; stroke: var(--accent); stroke-width: 5; }
-.running .knob { opacity: 0; }
+.resting .knob circle { stroke: var(--rest); }
 .dragging .arc, .dragging .knob { transition: none; }
 .center {
   position: absolute; inset: 22%; display: grid; place-content: center; justify-items: center; text-align: center; pointer-events: none;
@@ -232,6 +233,7 @@ dialog button { width: 100%; }
       <svg id="dial" viewBox="0 0 280 280" tabindex="0" role="slider" aria-label="Dauer in Minuten" aria-valuemin="5" aria-valuemax="180">
         <g class="ticks" id="ticks"></g>
         <circle class="track" cx="140" cy="140" r="112"/>
+        <circle class="arc" id="done" cx="140" cy="140" r="112" pathLength="100"/>
         <circle class="arc" id="arc" cx="140" cy="140" r="112" pathLength="100"/>
         <g id="rests"></g>
         <g class="knob" id="knob"><circle cx="140" cy="28" r="11"/></g>
@@ -324,29 +326,29 @@ for (let index = 0; index < 36; index++) {
   $("ticks").append(tick);
 }
 
-function drawArc(share) {
-  share = Math.max(0, Math.min(1, share));
-  $("arc").style.strokeDashoffset = 100 - 100 * share;
-  $("arc").style.opacity = share > 0 ? 1 : 0;
-  $("knob").style.transform = `rotate(${share * 360}deg)`;
-}
-
-/* Pausen auf dem Ring: Jede Stelle steht fuer die Restzeit, das Ende der Sperre liegt also bei 12 Uhr.
-   parts sind [von, bis] als Restzeit, full ist die Restzeit einer vollen Umdrehung, left die jetzige. */
-function drawRests(parts, full, left) {
-  const visible = parts.map(([from, to]) => [from, Math.min(to, left)]).filter(([from, to]) => to > from);
-  while ($("rests").children.length > visible.length) $("rests").lastChild.remove();
-  while ($("rests").children.length < visible.length) {
+/* Der Ring laeuft im Uhrzeigersinn: Beginn bei 12 Uhr, done ist schon geschafft (blass), total die ganze Dauer.
+   breaks sind [von, bis] ab Beginn; alle Werte in Minuten. */
+function drawRing(done, total, breaks) {
+  const full = Math.max(TURN, total);
+  const place = (circle, from, to) => {
+    circle.style.strokeDasharray = `${Math.max(0, to - from) / full * 100} 200`;
+    circle.style.strokeDashoffset = -from / full * 100;
+    circle.style.opacity = to > from ? 1 : 0;
+  };
+  place($("done"), 0, done);
+  place($("arc"), done, total);
+  const parts = breaks.flatMap(([from, to]) => [[from, Math.min(to, done), true], [Math.max(from, done), to, false]]).filter(([from, to]) => to > from);
+  while ($("rests").children.length > parts.length) $("rests").lastChild.remove();
+  while ($("rests").children.length < parts.length) {
     const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
     for (const [name, value] of Object.entries({cx: 140, cy: 140, r: 112, pathLength: 100})) circle.setAttribute(name, value);
     $("rests").append(circle);
   }
-  visible.forEach(([from, to], index) => {
-    const circle = $("rests").children[index];
-    circle.setAttribute("stroke-dasharray", `${(to - from) / full * 100} 200`);
-    circle.setAttribute("stroke-dashoffset", -from / full * 100);
-    circle.classList.toggle("tip", to === left);  // laufende Pause: rundes Ende wie beim Bogen
+  parts.forEach(([from, to, past], index) => {
+    place($("rests").children[index], from, to);
+    $("rests").children[index].classList.toggle("past", past);
   });
+  $("knob").style.transform = `rotate(${(state.running ? done : total) / full * 360}deg)`;
 }
 
 // gleiche Regel wie plan_breaks in steuerung.py
@@ -391,7 +393,7 @@ function showQuick() {
 
 function showPlan() {
   const breaks = state.pomodoro ? planBreaks(minutes, state.focus, state.pause) : [];
-  drawRests(breaks.map(([from, to]) => [minutes - to, minutes - from]), Math.max(TURN, minutes), minutes);
+  drawRing(0, minutes, breaks);
   const count = breaks.length, first = state.focus + state.pause;
   const last = Math.round(minutes - count * first - state.pause), even = last === state.focus;
   const blocks = (number, length) => number > 1 ? ` + ${number} × ${length}` : number ? ` + ${length}` : "";
@@ -426,7 +428,6 @@ function showDuration() {
   if (until) minutes = (untilTime - Date.now()) / 60000;
   if (document.activeElement !== $("minutes") && invalid !== "minutes") $("minutes").value = until ? Math.ceil(minutes) : String(minutes).replace(".", ",");
   if (document.activeElement !== $("until") && invalid !== "until") $("until").value = until || clockText(new Date(Date.now() + minutes * 60000));
-  drawArc(minutes / TURN);
   showPlan();
   $("dial").setAttribute("aria-valuenow", Math.round(minutes));
   showQuick();
@@ -612,13 +613,13 @@ function tick() {
   const rest = `${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
   $("clock").textContent = hours ? `${hours}:${rest}` : rest;
   $("ends").textContent = "bis " + clockText(new Date(state.end)) + " Uhr";
-  drawArc(left / (state.end - state.start));
   const now = Date.now(), current = state.breaks.find(([from, to]) => from <= now && now < to);
   const next = current ? current[1] : state.breaks.find(([from]) => from > now)?.[0];
   const wait = Math.ceil((next - now) / 1000);
   $("phase").textContent = next ? `${current ? "Weiter" : "Pause"} in ${Math.floor(wait / 60)}:${two(wait % 60)}` : "";
   document.body.classList.toggle("resting", !!current);
-  drawRests(state.breaks.map(([from, to]) => [state.end - to, state.end - from]), state.end - state.start, left);
+  const sinceStart = time => (time - state.start) / 60000;
+  drawRing(sinceStart(state.end - left), sinceStart(state.end), state.breaks.map(pair => pair.map(sinceStart)));
 }
 setInterval(tick, 250);
 setInterval(showDuration, 5000);

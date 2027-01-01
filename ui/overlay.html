@@ -13,8 +13,11 @@ body {
 .dial { position: relative; width: min(300px, 50vh, 80vw); aspect-ratio: 1; background: radial-gradient(closest-side, #fca31126, transparent 92%); }
 svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 circle { fill: none; stroke-width: 10; stroke: #263042; }
-#arc { stroke: #fca311; stroke-linecap: round; stroke-dasharray: 100 200; transition: stroke-dashoffset .3s linear; }
+#arc { stroke: #fca311; stroke-linecap: round; }
+#done { stroke: #704f26; stroke-linecap: round; }
 #rests circle { stroke: #2fb5a8; }
+#rests .past { stroke: #295a64; }
+#knob { fill: #fff; stroke: #fca311; stroke-width: 5; transform-origin: center; }
 #phase { color: #5fd6ca; font-weight: 600; font-variant-numeric: tabular-nums; }
 .center { position: absolute; inset: 0; display: grid; place-content: center; }
 #clock { font: 600 min(52px, 9vh)/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -36,7 +39,7 @@ button:hover { filter: brightness(1.07); }
 <body>
 <div id="lock">
 <div class="dial">
-  <svg viewBox="0 0 280 280"><circle cx="140" cy="140" r="125"/><circle id="arc" cx="140" cy="140" r="125" pathLength="100"/><g id="rests"></g></svg>
+  <svg viewBox="0 0 280 280"><circle cx="140" cy="140" r="125"/><circle id="done" cx="140" cy="140" r="125" pathLength="100"/><circle id="arc" cx="140" cy="140" r="125" pathLength="100"/><g id="rests"></g><circle id="knob" cx="265" cy="140" r="10"/></svg>
   <div class="center"><span id="clock"></span><span id="ends" class="muted"></span><span id="phase"></span></div>
 </div>
 <h1>Diese Seite ist gesperrt</h1>
@@ -60,12 +63,16 @@ function tick() {
   const left = Math.max(0, end - Date.now()), seconds = Math.ceil(left / 1000), hours = Math.floor(seconds / 3600);
   const two = value => String(value).padStart(2, "0");
   $("clock").textContent = (hours ? hours + ":" : "") + two(Math.floor(seconds / 60) % 60) + ":" + two(seconds % 60);
-  $("arc").style.strokeDashoffset = 100 - 100 * Math.min(1, left / Math.max(1, end - begin));
+  // wie drawRing in index.html: im Uhrzeigersinn ab 12 Uhr, eine Umdrehung sind mindestens 180 Minuten
+  const full = Math.max(180 * 60000, end - begin), now = end - left;
+  const dash = (from, to) => `stroke-dasharray: ${Math.max(0, to - from) / full * 100} 200; stroke-dashoffset: ${-(from - begin) / full * 100}`;
+  $("done").style = dash(begin, now);
+  $("arc").style = dash(now, end);
+  $("knob").style.transform = `rotate(${(now - begin) / full * 360}deg)`;
   const next = breaks.find(([from]) => from > Date.now())?.[0], wait = Math.ceil((next - Date.now()) / 1000);
   $("phase").textContent = next ? `Pause in ${Math.floor(wait / 60)}:${two(wait % 60)}` : "";
-  $("rests").innerHTML = breaks.filter(([from]) => from > Date.now()).map(([from, to]) =>
-    `<circle cx="140" cy="140" r="125" pathLength="100" stroke-dasharray="${(to - from) / (end - begin) * 100} 200" `
-    + `stroke-dashoffset="${-(end - to) / (end - begin) * 100 - .05}"/>`).join("");
+  $("rests").innerHTML = breaks.map(([from, to]) =>
+    `<circle class="${to <= now ? "past" : ""}" cx="140" cy="140" r="125" pathLength="100" style="${dash(from, to)}"/>`).join("");
 }
 function notice(until) {
   noticeEnd = until;
