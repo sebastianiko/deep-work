@@ -18,6 +18,7 @@ DEFAULT_PROGRAMS = [
 ]
 DEFAULTS = {
     "programs": [], "sites": [], "minutes": 25, "strict": False, "session_start": 0, "session_end": 0,
+    "session_breaks": [], "pomodoro": False, "focus": 25, "pause": 5, "sounds": True,
     "window": None, "maximized": False, "zoom": 1.0, "theme": "system", "volume": 0.5,
 }
 
@@ -106,6 +107,8 @@ def build_config(raw):
     config["sites"] = [{"name": str(s["name"]), "on": bool(s["on"])} for s in config["sites"]]
     config["session_end"] = float(config["session_end"] or 0)
     config["session_start"] = float(config["session_start"] or 0)
+    config["session_breaks"] = [[float(begin), float(end)] for begin, end in config["session_breaks"]]
+    config["focus"], config["pause"] = max(1, int(config["focus"])), max(1, int(config["pause"]))
     config["zoom"] = float(config["zoom"])
     config["volume"] = float(config["volume"])
     if not config["window"]:

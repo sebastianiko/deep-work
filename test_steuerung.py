@@ -5,7 +5,7 @@ from unittest import mock
 
 import daten
 import sperre_core
-from steuerung import Steuerung
+from steuerung import Steuerung, plan_breaks
 
 
 class SteuerungTest(unittest.TestCase):
@@ -25,7 +25,7 @@ class SteuerungTest(unittest.TestCase):
         self.app = self.create()
 
     def create(self):
-        return Steuerung(self.folder, on_strict=lambda: self.strict.append(1), done_sound=lambda: self.sounds.append(1))
+        return Steuerung(self.folder, on_strict=lambda: self.strict.append(1), sound=self.sounds.append)
 
     def test_running_lock_only_gets_stricter(self):
         self.assertEqual(self.app.start("30"), "")
@@ -62,8 +62,85 @@ class SteuerungTest(unittest.TestCase):
         self.app.start("30")
         self.app.config["session_end"] = time.time() - 1
         self.app.tick()
-        self.assertEqual((self.app.running, self.app.headline, self.sounds), (False, "Sperre abgelaufen", [1]))
+        self.assertEqual((self.app.running, self.app.headline, self.sounds), (False, "Sperre abgelaufen", ["done"]))
         self.assertFalse(self.create().running)
+
+    def move(self, seconds):
+        """Laesst die Sperre so aussehen, als waere sie schon laenger gelaufen."""
+        config = self.app.config
+        config["session_start"] -= seconds
+        config["session_end"] -= seconds
+        config["session_breaks"] = [[begin - seconds, end - seconds] for begin, end in config["session_breaks"]]
+
+    def pomodoro(self, minutes="120"):
+        self.app.set_option("pomodoro", True)
+        self.assertEqual(self.app.start(minutes), "")
+
+    def test_plan_breaks(self):
+        self.assertEqual(plan_breaks(120, 25, 5), [(25, 30), (55, 60), (85, 90)])
+        self.assertEqual(plan_breaks(40, 25, 5), [(25, 30)])
+        self.assertEqual(plan_breaks(39, 25, 5), [])
+        self.assertEqual(plan_breaks(3, 1, 1), [(1, 2)])
+
+    def test_pomodoro_frees_everything_during_breaks(self):
+        page = (1, "Start | a.de")
+        self.app.set_option("strict", True)
+        self.pomodoro()
+        with mock.patch.object(sperre_core, "list_processes", lambda: [(7, "chrome.exe")]), \
+                mock.patch.object(sperre_core, "foreground_window", lambda: (1, 7, page[1])):
+            self.assertEqual(self.app.tick(), page)
+            self.move(26 * 60)
+            self.assertIsNone(self.app.tick())
+            self.app.stop()
+            self.app.toggle("sites", "a.de", False)
+            self.assertTrue(self.app.strict_running and self.app.state()["sites"][0]["on"])
+            self.assertIsNone(self.app.break_warning())
+            self.move(3.5 * 60)
+            end = self.app.break_warning()
+            self.assertAlmostEqual(end - time.time(), 30, delta=2)
+            self.app.dismiss_warning()
+            self.assertIsNone(self.app.break_warning())
+            self.move(60)
+            self.assertEqual(self.app.tick(), page)
+        self.assertEqual(self.sounds, ["blocked", "break", "resume"])
+        self.move(90 * 60)
+        self.app.tick()
+        self.assertEqual((self.app.running, self.sounds[-1]), (False, "done"))
+        self.assertEqual(self.app.state()["breaks"], [])
+
+    def test_restart_during_break_keeps_break(self):
+        self.pomodoro()
+        self.move(26 * 60)
+        self.app.update_layout(maximized=True)
+        self.app = self.create()
+        self.assertTrue(self.app.running and self.app.resting)
+        self.assertIsNone(self.app.tick())
+        self.assertEqual(self.sounds, [])
+        self.move(5 * 60)
+        self.app.tick()
+        self.assertEqual(self.sounds, ["resume"])
+
+    def test_blocked_sound_is_not_repeated_constantly(self):
+        self.app.start("30")
+        with mock.patch.object(self.app.blocker, "tick", lambda: ["x.exe beendet"]):
+            for _ in range(5):
+                self.app.tick()
+            self.assertEqual(self.sounds, ["blocked"])
+            self.app.quiet_until = 0
+            self.app.set_option("sounds", False)
+            self.app.tick()
+        self.assertEqual(self.sounds, ["blocked"])
+
+    def test_pomodoro_options(self):
+        self.app.set_option("focus", 999)
+        self.app.set_option("pause", 0)
+        self.assertEqual((self.app.config["focus"], self.app.config["pause"]), (240, 1))
+        self.app.set_option("pause", 10)
+        self.app.start("30")
+        self.app.set_option("pause", 20)
+        self.app.set_option("pomodoro", True)
+        self.assertEqual((self.app.config["pause"], self.app.config["pomodoro"]), (10, False))
+        self.assertEqual(self.app.state()["breaks"], [])
 
     def test_result_disappears_after_list_change(self):
         self.app.start("30")

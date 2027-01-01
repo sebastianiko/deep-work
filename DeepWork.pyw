@@ -16,11 +16,13 @@ import sperre_core as core
 from daten import CONFIG_NAME, data_dir, import_legacy, legacy_dirs
 from steuerung import Steuerung
 from symbole import forget_site, site_icon
+from toene import play
 
 APP_ID = "DeepWork.App"  # AppUserModelID; steht genauso in installer.iss
 DATA_DIR = data_dir()
 CACHE_DIR = os.environ.get("DEEPWORK_DIR") or os.path.join(os.environ["LOCALAPPDATA"], "DeepWork")
 LOGO_DIR = os.path.join(CACHE_DIR, "logos")
+SOUND_DIR = os.path.join(CACHE_DIR, "toene")
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 APP_MUTEX, WATCH_MUTEX = core.mutex_names(os.environ.get("DEEPWORK_DIR"))
 COLORS = {
@@ -72,6 +74,8 @@ GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x80, 0x40000
 WS_EX_TOPMOST, GW_HWNDPREV = 0x8, 3
 HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
 SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE = 0x1, 0x4, 0x10
+SPI_GETWORKAREA = 0x30
+NOTICE_SIZE, NOTICE_MARGIN = (380, 132), 16  # Hinweis vor Pausenende, bei 100 % Skalierung
 PARKED = (-32000, -32000)  # Lage des Sperrbildschirms, solange er nicht gebraucht wird
 SM_SHUTTINGDOWN = 0x2000
 
@@ -170,6 +174,10 @@ class OverlayApi:
     def close_tab(self):
         self._app.close_blocked_tab()
 
+    def dismiss(self):
+        self._app.steuerung.dismiss_warning()
+        self._app.wake.set()
+
 
 class App:
     def __init__(self, webview):
@@ -179,7 +187,11 @@ class App:
         self.wake = threading.Event()
         self.quitting = False
         self.ask_quit = False
-        self.steuerung = Steuerung(DATA_DIR, on_strict=self.ensure_watchdog)
+        self.steuerung = Steuerung(
+            DATA_DIR,
+            on_strict=self.ensure_watchdog,
+            sound=lambda kind: play(kind, SOUND_DIR),
+        )
         self.window = webview.create_window(
             "Deep Work",
             html=read_ui("index.html"),
@@ -322,8 +334,32 @@ class App:
         flags = SWP_NOACTIVATE | SWP_NOSIZE
         u32.SetWindowPos(self.hwnd(self.overlay), HWND_NOTOPMOST, *PARKED, 0, 0, flags)
 
+    def show_notice(self, end):
+        """Kleiner Hinweis unten rechts, dass die Pause gleich endet; nimmt den Fokus nicht weg."""
+        self.overlay.run_js(f"notice({end * 1000})")
+        area = wintypes.RECT()
+        u32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(area), 0)
+        scale = u32.GetDpiForSystem() / 96
+        width, height = (round(value * scale) for value in NOTICE_SIZE)
+        margin = round(NOTICE_MARGIN * scale)
+        u32.SetWindowPos(
+            self.hwnd(self.overlay),
+            HWND_TOPMOST,
+            area.right - width - margin,
+            area.bottom - height - margin,
+            width,
+            height,
+            SWP_NOACTIVATE,
+        )
+
     def update_overlay(self, shown):
+        """Zeigt gesperrte Seite oder Pausenhinweis; liefert, was jetzt zu sehen ist."""
         page = self.page
+        warning = None if page else self.steuerung.break_warning()
+        if warning:
+            if warning != shown:
+                self.show_notice(warning)
+            return warning
         if not page:
             if shown:
                 self.hide_overlay()
@@ -331,7 +367,10 @@ class App:
         if page != shown:
             config = self.steuerung.config
             begin, end = config["session_start"] * 1000, config["session_end"] * 1000
-            self.overlay.run_js(f"show({json.dumps(page[1])}, {begin}, {end})")
+            breaks = self.steuerung.state()["breaks"]
+            self.overlay.run_js(
+                f"show({json.dumps(page[1])}, {begin}, {end}, {json.dumps(breaks)})"
+            )
         overlay, browser = self.hwnd(self.overlay), page[0]
         flags = SWP_NOACTIVATE
         if u32.GetForegroundWindow() == browser:

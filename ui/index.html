@@ -16,6 +16,8 @@
   --text: light-dark(#14213d, #eef1f7);
   --muted: light-dark(#56617a, #9da8bc);
   --accent: #fca311;
+  --rest: light-dark(#0b8f86, #2fb5a8);
+  --rest-text: light-dark(#08706a, #5fd6ca);
   --accent-text: light-dark(#8a5200, #ffbd4a);
   --on-accent: #1d1400;
   --track: light-dark(#dde2eb, #263042);
@@ -64,6 +66,9 @@ main { max-width: 480px; margin: 0 auto; padding: 0 20px 28px; }
   stroke: var(--accent); stroke-width: 12; stroke-linecap: round; stroke-dasharray: 100 200;
   transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset .6s var(--ease);
 }
+#rests circle { stroke: var(--rest); stroke-width: 12; transform: rotate(-90deg); transform-origin: center; }
+#rests circle.tip { stroke-linecap: round; }
+.resting .dial::before { background: radial-gradient(closest-side, #2fb5a833, transparent); }
 .ticks line { stroke: var(--edge); stroke-width: 1.5; stroke-linecap: round; opacity: .35; }
 .ticks line.hour { opacity: .9; stroke-width: 2; }
 .ticks { transition: opacity .4s; }
@@ -86,6 +91,8 @@ main { max-width: 480px; margin: 0 auto; padding: 0 20px 28px; }
 .center input:hover, .center input:focus { background: var(--raised); }
 #minutes { width: 136px; }
 .until { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+#phase { font-weight: 600; color: var(--rest-text); font-variant-numeric: tabular-nums; }
+.resting #phase { color: var(--accent-text); }
 #until { width: 54px; height: 26px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-text); }
 
 .presets { display: flex; gap: 6px; margin: 4px 0 18px; }
@@ -121,6 +128,21 @@ main { max-width: 480px; margin: 0 auto; padding: 0 20px 28px; }
 .switch:checked::after { transform: translateX(18px); background: #fff; }
 .strict { display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px 4px 0; }
 .strict span { flex: 1; }
+
+/* Pomodoro */
+#pomodoro-options { width: 100%; padding: 8px 4px 0; display: grid; gap: 8px; }
+.length { display: flex; align-items: center; gap: 12px; }
+.length > span { width: 48px; }
+.length .segments { flex: 1; margin: 0; }
+.length input {
+  flex: 1; min-width: 0; width: 0; height: 30px; border: 0; border-radius: 8px; background: transparent; text-align: center;
+  outline: none; user-select: text; cursor: text;
+}
+.length input::placeholder { color: var(--muted); }
+.length input:hover, .length input:focus { background: var(--hover); }
+.length input.on { background: var(--surface); font-weight: 600; box-shadow: 0 1px 3px #0003; }
+#plan, #plan-note { text-align: center; }
+#plan-note:empty { display: none; }
 
 /* Rauschen */
 #volume { width: calc(100% - 8px); height: 20px; margin: 10px 4px 0; accent-color: var(--accent); cursor: pointer; }
@@ -200,6 +222,7 @@ dialog button { width: 100%; }
     <h2>Größe</h2>
     <div class="segments"><button id="zoom-out" aria-label="Kleiner">−</button><button id="zoom-reset" title="Zurücksetzen">100 %</button><button id="zoom-in" aria-label="Größer">+</button></div>
   </div>
+  <label class="strict" style="padding: 0"><span>Töne</span><input id="sounds" class="switch" type="checkbox" role="switch"></label>
 </div>
 
 <main>
@@ -209,6 +232,7 @@ dialog button { width: 100%; }
         <g class="ticks" id="ticks"></g>
         <circle class="track" cx="140" cy="140" r="112"/>
         <circle class="arc" id="arc" cx="140" cy="140" r="112" pathLength="100"/>
+        <g id="rests"></g>
         <g class="knob" id="knob"><circle cx="140" cy="28" r="11"/></g>
       </svg>
       <div class="center idle-only">
@@ -219,6 +243,7 @@ dialog button { width: 100%; }
       <div class="center running-only">
         <span id="clock" class="big"></span>
         <span id="ends" class="muted"></span>
+        <span id="phase"></span>
       </div>
     </div>
 
@@ -226,6 +251,16 @@ dialog button { width: 100%; }
       <div class="presets" id="quick"></div>
       <button id="start" class="primary">Sperre starten</button>
       <p id="summary" class="summary muted"></p>
+      <label class="strict">
+        <span>Pomodoro</span>
+        <input id="pomodoro" class="switch" type="checkbox" role="switch">
+      </label>
+      <div id="pomodoro-options" hidden>
+        <div class="length"><span class="muted">Fokus</span><div class="segments" id="focus"></div></div>
+        <div class="length"><span class="muted">Pause</span><div class="segments" id="pause"></div></div>
+        <p id="plan" class="muted small"></p>
+        <p id="plan-note" class="muted small"></p>
+      </div>
       <label class="strict">
         <span>Strikt</span>
         <input id="strict" class="switch" type="checkbox" role="switch">
@@ -295,6 +330,75 @@ function drawArc(share) {
   $("knob").style.transform = `rotate(${share * 360}deg)`;
 }
 
+/* Pausen auf dem Ring: Jede Stelle steht fuer die Restzeit, das Ende der Sperre liegt also bei 12 Uhr.
+   parts sind [von, bis] als Restzeit, full ist die Restzeit einer vollen Umdrehung, left die jetzige. */
+function drawRests(parts, full, left) {
+  const visible = parts.map(([from, to]) => [from, Math.min(to, left)]).filter(([from, to]) => to > from);
+  while ($("rests").children.length > visible.length) $("rests").lastChild.remove();
+  while ($("rests").children.length < visible.length) {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    for (const [name, value] of Object.entries({cx: 140, cy: 140, r: 112, pathLength: 100})) circle.setAttribute(name, value);
+    $("rests").append(circle);
+  }
+  visible.forEach(([from, to], index) => {
+    const circle = $("rests").children[index];
+    circle.setAttribute("stroke-dasharray", `${(to - from) / full * 100} 200`);
+    circle.setAttribute("stroke-dashoffset", -from / full * 100);
+    circle.classList.toggle("tip", to === left);  // laufende Pause: rundes Ende wie beim Bogen
+  });
+}
+
+// gleiche Regel wie plan_breaks in steuerung.py
+function planBreaks(minutes, focus, pause) {
+  const breaks = [];
+  for (let begin = focus; minutes - begin - pause >= Math.min(10, focus); begin += pause + focus) breaks.push([begin, begin + pause]);
+  return breaks;
+}
+
+function lengthText(minutes) {
+  const total = Math.round(minutes), hours = Math.floor(total / 60), rest = total % 60;
+  return [hours && `${hours} Std.`, (rest || !hours) && `${rest} Min.`].filter(Boolean).join(" ");
+}
+
+const roundsTotal = rounds => rounds * (state.focus + state.pause) - state.pause;  // nach der letzten Runde keine Pause
+/* Anzahl der Runden, falls die Dauer genau aufgeht, sonst 0 */
+function wholeRounds() {
+  const rounds = (minutes + state.pause) / (state.focus + state.pause);
+  return !until && Number.isInteger(rounds) ? rounds : 0;
+}
+function nearestRounds(value, limit) {
+  const length = state.focus + state.pause;
+  return Math.max(1, Math.min(Math.floor((limit + state.pause) / length), Math.round((value + state.pause) / length)));
+}
+
+let quickShown = "";
+function showQuick() {
+  const key = [state.pomodoro, state.focus, state.pause].join();
+  if (key !== quickShown) {
+    quickShown = key;
+    const values = state.pomodoro ? state.quickRounds.filter(rounds => roundsTotal(rounds) <= 1440) : state.quick;
+    $("quick").replaceChildren(...values.map((value, index) => {
+      const chip = make("button", "", state.pomodoro && index === values.length - 1 ? value + " Runden" : value);
+      chip.dataset.minutes = state.pomodoro ? roundsTotal(value) : value;
+      chip.setAttribute("aria-label", value + (state.pomodoro ? " Runden" : " Minuten"));
+      chip.onclick = () => setMinutes(Number(chip.dataset.minutes));
+      return chip;
+    }));
+  }
+  for (const chip of $("quick").children) chip.classList.toggle("on", !until && Number(chip.dataset.minutes) === minutes);
+}
+
+function showPlan() {
+  const breaks = state.pomodoro ? planBreaks(minutes, state.focus, state.pause) : [];
+  drawRests(breaks.map(([from, to]) => [minutes - to, minutes - from]), Math.max(TURN, minutes), minutes);
+  const count = breaks.length, last = Math.round(minutes - count * (state.focus + state.pause)), even = last === state.focus;
+  const work = even ? `${count + 1} × ${state.focus}` : count ? `${count} × ${state.focus} + ${last}` : last;
+  $("plan").textContent = count
+    ? `${work} Min. Fokus + ${count} × ${state.pause} Min. Pause = ${lengthText(minutes)}`
+    : `${work} Min. Fokus, keine Pause`;
+  $("plan-note").textContent = count && !even ? `Der letzte Block ist ${last > state.focus ? "länger" : "kürzer"}, weil die Zeit nicht aufgeht` : "";
+}
+
 function minutesUntil(text) {
   const match = /^\s*(\d{1,2})(?:[:.](\d{2}))?\s*$/.exec(text);
   if (!match || match[1] > 23 || (match[2] || 0) > 59) return null;
@@ -320,8 +424,9 @@ function showDuration() {
   if (document.activeElement !== $("minutes") && invalid !== "minutes") $("minutes").value = until ? Math.ceil(minutes) : String(minutes).replace(".", ",");
   if (document.activeElement !== $("until") && invalid !== "until") $("until").value = until || clockText(new Date(Date.now() + minutes * 60000));
   drawArc(minutes / TURN);
+  showPlan();
   $("dial").setAttribute("aria-valuenow", Math.round(minutes));
-  for (const chip of $("quick").children) chip.classList.toggle("on", !until && Number(chip.dataset.minutes) === minutes);
+  showQuick();
 }
 
 const INVALID = {
@@ -363,14 +468,15 @@ for (const id of ["minutes", "until"]) {
 }
 
 const dial = $("dial");
+let dragged = 0;  // Stelle des Zeigers in Minuten, vor dem Einrasten auf ganze Runden
 function dragTo(event) {
   const box = dial.getBoundingClientRect();
   const angle = Math.atan2(event.clientX - box.x - box.width / 2, box.y + box.height / 2 - event.clientY);
   let value = Math.round((angle / (2 * Math.PI) + 1) % 1 * TURN / 5) * 5;
-  const before = Math.min(minutes, TURN);
-  if (before > TURN * .75 && value < TURN * .25) value = TURN;      // nicht ueber 12 Uhr springen
-  else if (before < TURN * .25 && value > TURN * .75) value = 5;
-  setMinutes(Math.max(5, value));
+  if (dragged > TURN * .75 && value < TURN * .25) value = TURN;      // nicht ueber 12 Uhr springen
+  else if (dragged < TURN * .25 && value > TURN * .75) value = 5;
+  dragged = value;
+  setMinutes(state.pomodoro ? roundsTotal(nearestRounds(value, TURN)) : Math.max(5, value));
 }
 dial.onpointerdown = event => {
   if (state?.running) return;
@@ -379,7 +485,7 @@ dial.onpointerdown = event => {
   if (distance < .3) return;  // nur der Ring selbst
   document.activeElement.blur?.();
   dial.setPointerCapture(event.pointerId);
-  minutes = TURN / 2;  // der erste Klick darf ueberallhin springen
+  dragged = TURN / 2;  // der erste Klick darf ueberallhin springen
   dragTo(event);
   dial.classList.add("dragging");
 };
@@ -389,7 +495,8 @@ dial.onkeydown = event => {
   const step = {ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5}[event.key];
   if (!step || state?.running) return;
   event.preventDefault();
-  setMinutes(Math.max(5, Math.min(1440, Math.round(minutes / 5) * 5 + step)));
+  if (state.pomodoro) setMinutes(roundsTotal(nearestRounds(minutes + Math.sign(step) * (state.focus + state.pause), 1440)));
+  else setMinutes(Math.max(5, Math.min(1440, Math.round(minutes / 5) * 5 + step)));
 };
 
 /* --- Zustand anzeigen --- */
@@ -406,13 +513,6 @@ function apply(next) {
   if (first) {
     minutes = next.minutes;
     $("volume").value = next.volume;
-    for (const value of next.quick) {
-      const chip = make("button", "", value);
-      chip.dataset.minutes = value;
-      chip.setAttribute("aria-label", value + " Minuten");
-      chip.onclick = () => setMinutes(value);
-      $("quick").append(chip);
-    }
   }
   if (before !== next.running) {
     document.body.className = next.running ? "running" : "idle";
@@ -421,6 +521,10 @@ function apply(next) {
     else if (!first) { setMinutes(next.minutes); $("confirm").close(); }
   }
   $("strict").checked = next.strict;
+  $("sounds").checked = next.sounds;
+  $("pomodoro").checked = next.pomodoro;
+  $("pomodoro-options").hidden = !next.pomodoro;
+  Object.keys(LENGTHS).forEach(showLength);
   $("stop").hidden = next.strict;
   $("strict-note").hidden = !next.strict;
   $("info").textContent = next.info;
@@ -504,6 +608,12 @@ function tick() {
   $("clock").textContent = hours ? `${hours}:${rest}` : rest;
   $("ends").textContent = "bis " + clockText(new Date(state.end)) + " Uhr";
   drawArc(left / (state.end - state.start));
+  const now = Date.now(), current = state.breaks.find(([from, to]) => from <= now && now < to);
+  const next = current ? current[1] : state.breaks.find(([from]) => from > now)?.[0];
+  const wait = Math.ceil((next - now) / 1000);
+  $("phase").textContent = next ? `${current ? "Weiter" : "Pause"} in ${Math.floor(wait / 60)}:${two(wait % 60)}` : "";
+  document.body.classList.toggle("resting", !!current);
+  drawRests(state.breaks.map(([from, to]) => [state.end - to, state.end - from]), state.end - state.start, left);
 }
 setInterval(tick, 250);
 setInterval(showDuration, 5000);
@@ -514,11 +624,55 @@ function showError(text, scroll = true) {
   if (text && scroll) $("error").scrollIntoView({block: "nearest", behavior: "smooth"});
 }
 
+/* --- Pomodoro --- */
+
+const LENGTHS = {focus: {name: "Fokus", values: [25, 45, 50], max: 240}, pause: {name: "Pause", values: [5, 10, 15], max: 60}};
+let saving = null;  // laufendes Speichern; der Start wartet darauf
+function setLength(key, value) {
+  const rounds = wholeRounds();
+  state[key] = value;
+  showLength(key);
+  if (rounds) setMinutes(roundsTotal(nearestRounds(roundsTotal(rounds), 1440)));  // Zahl der Runden behalten
+  else showDuration();
+  saving = call("set_option", key, value);
+}
+function showLength(key) {
+  const own = !LENGTHS[key].values.includes(state[key]), field = $(key).querySelector("input");
+  for (const button of $(key).querySelectorAll("button")) button.classList.toggle("on", Number(button.textContent) === state[key]);
+  field.classList.toggle("on", own);
+  if (document.activeElement !== field) field.value = own ? state[key] : "";
+}
+for (const [key, {name, values, max}] of Object.entries(LENGTHS)) {
+  const field = make("input");
+  field.placeholder = "Eigene"; field.maxLength = 3; field.inputMode = "numeric";
+  field.setAttribute("aria-label", `${name}: eigene Dauer in Minuten`);
+  field.title = `1 bis ${max} Minuten`;
+  field.onchange = () => {
+    const value = Math.round(Number(field.value.replace(",", ".")));
+    if (value > 0) setLength(key, Math.min(max, value));
+  };
+  field.onblur = () => setTimeout(() => showLength(key));
+  field.onkeydown = event => { if (event.key === "Enter") field.blur(); };
+  $(key).append(...values.map(value => {
+    const button = make("button", "", value);
+    button.setAttribute("aria-label", `${name}: ${value} Minuten`);
+    button.onclick = () => setLength(key, value);
+    return button;
+  }), field);
+}
+$("pomodoro").onchange = () => {
+  state.pomodoro = $("pomodoro").checked;
+  if (state.pomodoro && !until && !invalid) setMinutes(roundsTotal(nearestRounds(Math.max(minutes, roundsTotal(2)), 1440)));
+  saving = call("set_option", "pomodoro", state.pomodoro);
+};
+$("sounds").onchange = () => call("set_option", "sounds", $("sounds").checked);
+
 /* --- Sperre --- */
 
 async function start() {
   showDuration();
   if (invalid) return showError(problem());
+  await saving;
   showError(await call("start", String(minutes), until));
 }
 $("start").onclick = start;

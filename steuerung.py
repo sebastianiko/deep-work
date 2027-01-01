@@ -3,25 +3,29 @@ import logging
 import os
 import threading
 import time
-import winsound
 
 import sperre_core as core
 from daten import load_config, save_config
 
 QUICK_MINUTES = (15, 25, 45, 90)
+QUICK_ROUNDS = (2, 3, 4, 6)  # Schnellwahl bei Pomodoro
+FOCUS_MAX, PAUSE_MAX = 240, 60
 ZOOM_MIN, ZOOM_MAX = 0.7, 2.0
 GRACE_SECONDS = 8
+WARN_SECONDS = 60  # so lange vor dem Ende einer Pause erscheint der Hinweis
+QUIET_SECONDS = 5  # Ruhe nach einem Ton, bevor eine Sperrung wieder zu hoeren ist
 
 
-def play_done_sound():
-    """Signalton beim Ablauf der Sperre; blockiert nicht."""
-    path = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Media", "Alarm03.wav")
-    try:
-        if not os.path.exists(path):
-            raise RuntimeError
-        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-    except RuntimeError:
-        winsound.MessageBeep(winsound.MB_ICONASTERISK)
+def plan_breaks(minutes, focus, pause):
+    """Pausen als (beginn, ende) in Minuten ab Start; gleiche Regel wie planBreaks in ui/index.html.
+
+    Nach jeder Pause folgen noch mindestens 10 Minuten Fokus, sonst wird der letzte Block laenger.
+    """
+    breaks, begin = [], focus
+    while minutes - begin - pause >= min(10, focus):
+        breaks.append((begin, begin + pause))
+        begin += pause + focus
+    return breaks
 
 
 def program_label(item):
@@ -31,10 +35,13 @@ def program_label(item):
 class Steuerung:
     """Alle oeffentlichen Methoden sind threadsicher; version steigt bei jeder sichtbaren Aenderung."""
 
-    def __init__(self, folder, on_strict=lambda: None, done_sound=play_done_sound):
+    def __init__(self, folder, on_strict=lambda: None, sound=lambda kind: None):
         self.folder = folder
         self.on_strict = on_strict  # wird bei jedem Durchlauf einer strikten Sperre aufgerufen
-        self.done_sound = done_sound
+        self.sound = sound  # bekommt "blocked", "break", "resume" oder "done"
+        self.quiet_until = 0
+        self.resting = False  # gerade Pause: alles frei, die Sperre laeuft aber weiter
+        self.dismissed = 0  # Ende der Pause, deren Hinweis weggeklickt wurde
         self.lock = threading.RLock()
         self.config = load_config(folder)
         self.blocker = None
@@ -68,6 +75,9 @@ class Steuerung:
                           for s in config["sites"]],
                 "minutes": config["minutes"], "quick": QUICK_MINUTES, "strict": config["strict"],
                 "theme": config["theme"], "zoom": config["zoom"], "volume": config["volume"],
+                "sounds": config["sounds"], "pomodoro": config["pomodoro"],
+                "focus": config["focus"], "pause": config["pause"], "quickRounds": QUICK_ROUNDS,
+                "breaks": [[begin * 1000, end * 1000] for begin, end in config["session_breaks"]],
                 "icons": self.installed is not None,
                 "running": self.running, "start": config["session_start"] * 1000, "end": config["session_end"] * 1000,
                 "headline": self.headline, "info": self.info,
@@ -93,8 +103,12 @@ class Steuerung:
                 self.config["zoom"] = round(min(ZOOM_MAX, max(ZOOM_MIN, float(value))), 1)
             elif key == "volume":
                 self.config["volume"] = min(1.0, max(0.0, float(value)))
-            elif key == "strict" and not self.running:
-                self.config["strict"] = bool(value)
+            elif key == "sounds":
+                self.config["sounds"] = bool(value)
+            elif key in ("strict", "pomodoro") and not self.running:
+                self.config[key] = bool(value)
+            elif key in ("focus", "pause") and not self.running:
+                self.config[key] = round(min(FOCUS_MAX if key == "focus" else PAUSE_MAX, max(1, float(value))))
             else:
                 return
             self._changed()
@@ -232,17 +246,57 @@ class Steuerung:
                 self.config["minutes"] = int(duration) if duration == int(duration) else duration
             if not self._active_exes() and not self._active_sites():
                 return "Bitte mindestens ein Programm oder eine Webseite einschalten."
-            self.config["session_start"] = time.time()
-            self._begin(time.time() + duration * 60, grace=GRACE_SECONDS)
+            now = time.time()
+            breaks = plan_breaks(duration, self.config["focus"], self.config["pause"]) if self.config["pomodoro"] else []
+            self.config["session_start"] = now
+            self.config["session_breaks"] = [[now + begin * 60, now + end * 60] for begin, end in breaks]
+            self._begin(now + duration * 60, grace=GRACE_SECONDS)
             return ""
 
     def _begin(self, end_time, grace):
         self.config["session_end"] = end_time
-        self.blocker = core.Blocker(self._active_exes(), self._active_sites(), grace=grace)
         self.blocked = 0
         self.headline = "Sperre läuft"
-        self.info = "Laufende Programme werden in wenigen Sekunden geschlossen." if grace else ""
+        self.resting = self._current_break() is not None
+        self._block(grace)
+
+    def _block(self, grace):
+        self.blocker = core.Blocker(self._active_exes(), self._active_sites(), grace=grace)
+        if self.resting:
+            self.info = "Programme und Webseiten sind in der Pause frei."
+        else:
+            self.info = "Laufende Programme werden in wenigen Sekunden geschlossen." if grace else ""
         self._changed()
+
+    # --- Pausen und Toene ---
+
+    def _current_break(self):
+        now = time.time()
+        return next((item for item in self.config["session_breaks"] if item[0] <= now < item[1]), None)
+
+    def break_warning(self):
+        """Ende der laufenden Pause, sobald es kurz bevorsteht und der Hinweis nicht weggeklickt ist, sonst None."""
+        with self.lock:
+            current = self._current_break() if self.running else None
+            if not current or current[1] - time.time() > WARN_SECONDS or current[1] == self.dismissed:
+                return None
+            return current[1]
+
+    def dismiss_warning(self):
+        with self.lock:
+            self.dismissed = self.break_warning() or self.dismissed
+
+    def _play(self, kind):
+        self.quiet_until = time.monotonic() + QUIET_SECONDS
+        if self.config["sounds"]:
+            self.sound(kind)
+
+    def _play_blocked(self):
+        """Startet sich ein Programm staendig neu, ist nur der erste Versuch zu hoeren."""
+        if time.monotonic() >= self.quiet_until:
+            self._play("blocked")
+        else:
+            self.quiet_until = time.monotonic() + QUIET_SECONDS
 
     def stop(self):
         """Vorzeitiges Beenden; bei einer strikten Sperre wirkungslos."""
@@ -252,7 +306,9 @@ class Steuerung:
 
     def _finish(self, text):
         self.blocker = None
+        self.resting = False
         self.config["session_end"] = 0
+        self.config["session_breaks"] = []
         self.headline = text
         self.info = f"Blockiert: {self.blocked}" if self.blocked else ""
         self._changed()
@@ -264,11 +320,21 @@ class Steuerung:
                 return None
             if time.time() >= self.config["session_end"]:
                 self._finish("Sperre abgelaufen")
-                self.done_sound()
+                self._play("done")
                 return None
             if self.config["strict"]:
                 self.on_strict()
+            if self.resting != (self._current_break() is not None):
+                self.resting = not self.resting
+                self._block(GRACE_SECONDS)
+                self._play("break" if self.resting else "resume")
+            if self.resting:
+                return None
+            had_page = self.blocker.blocked_page
             events = self.blocker.tick()
+            # Ein neuer Titel derselben Seite zaehlt als Ereignis, soll aber nicht erneut toenen
+            if any(event.endswith(" beendet") for event in events) or (self.blocker.blocked_page and not had_page):
+                self._play_blocked()
             if events:
                 self.blocked += len(events)
                 self.info = f"Blockiert: {self.blocked} · zuletzt: {events[-1]}"
