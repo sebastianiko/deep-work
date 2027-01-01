@@ -122,6 +122,9 @@ main { max-width: 480px; margin: 0 auto; padding: 0 20px 28px; }
 .strict { display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px 4px 0; }
 .strict span { flex: 1; }
 
+/* Rauschen */
+#volume { width: calc(100% - 8px); height: 20px; margin: 10px 4px 0; accent-color: var(--accent); cursor: pointer; }
+
 /* Sperrliste */
 .block { margin-top: 28px; }
 .add { position: relative; }
@@ -233,6 +236,11 @@ dialog button { width: 100%; }
       <button id="stop" class="secondary">Sperre beenden</button>
       <p id="strict-note" class="strict-note"><span class="icon">&#xE72E;</span>Strikt bis zum Ende</p>
     </div>
+    <label class="strict">
+      <span>Braunes Rauschen<br><span class="muted small">Läuft ohne YouTube und Internet</span></span>
+      <input id="noise" class="switch" type="checkbox" role="switch">
+    </label>
+    <input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Lautstärke des Rauschens" title="Lautstärke" hidden>
     <p id="error" class="error" role="alert" hidden></p>
   </section>
 
@@ -397,6 +405,7 @@ function apply(next) {
   for (const button of $("themes").children) button.classList.toggle("on", button.dataset.theme === next.theme);
   if (first) {
     minutes = next.minutes;
+    $("volume").value = next.volume;
     for (const value of next.quick) {
       const chip = make("button", "", value);
       chip.dataset.minutes = value;
@@ -526,6 +535,48 @@ function askStop(quit) {
 $("stop").onclick = () => askStop(false);
 $("confirm-no").onclick = () => $("confirm").close();
 $("confirm-yes").onclick = () => { $("confirm").close(); call(quitAfter ? "stop_and_quit" : "stop"); };
+
+/* --- Braunes Rauschen: wird hier berechnet, damit keine Webseite offen sein muss --- */
+
+const NOISE_SECONDS = 30, NOISE_FADE = 1;  // Laenge der Schleife und Ueberblendung an der Nahtstelle
+let audio = null, gain = null;
+
+function brownNoise(rate) {
+  const length = rate * NOISE_SECONDS, fade = rate * NOISE_FADE;
+  const buffer = new AudioBuffer({numberOfChannels: 2, length, sampleRate: rate});
+  const keep = Math.exp(-2 * Math.PI * 20 / rate);  // unter 20 Hz abfallen lassen, sonst driftet das Signal
+  for (let channel = 0; channel < 2; channel++) {
+    const raw = new Float32Array(length + fade), data = buffer.getChannelData(channel);
+    let value = 0, power = 0;
+    for (let index = -rate; index < raw.length; index++) {  // eine Sekunde Vorlauf zum Einschwingen
+      value = value * keep + Math.random() * 2 - 1;
+      if (index >= 0) { raw[index] = value; power += value * value; }
+    }
+    const scale = .2 / Math.sqrt(power / raw.length);  // genug Abstand, damit Spitzen nicht verzerren
+    for (let index = 0; index < length; index++) {
+      const share = Math.min(1, index / fade) * Math.PI / 2;
+      data[index] = scale * (raw[index] * Math.sin(share) + (index < fade ? raw[length + index] * Math.cos(share) : 0));
+    }
+  }
+  return buffer;
+}
+
+function updateNoise() {
+  const on = $("noise").checked;
+  $("volume").hidden = !on;
+  if (on && !audio) {
+    audio = new AudioContext();
+    gain = new GainNode(audio, {gain: 0});
+    const source = new AudioBufferSourceNode(audio, {buffer: brownNoise(audio.sampleRate), loop: true});
+    source.connect(gain).connect(audio.destination);
+    source.start();
+  }
+  if (on) audio.resume();
+  gain?.gain.setTargetAtTime(on ? $("volume").value ** 2 : 0, audio.currentTime, .1);  // weich statt mit Knacken
+  if (!on) setTimeout(() => { if (!$("noise").checked) audio?.suspend(); }, 800);
+}
+$("noise").onchange = $("volume").oninput = updateNoise;
+$("volume").onchange = () => call("set_option", "volume", Number($("volume").value));
 
 /* --- Hinzufuegen: ein Feld fuer Programme und Webseiten --- */
 

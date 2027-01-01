@@ -67,7 +67,7 @@ class Steuerung:
                 "sites": [{"key": s["name"], "name": s["name"], "on": s["on"]}
                           for s in config["sites"]],
                 "minutes": config["minutes"], "quick": QUICK_MINUTES, "strict": config["strict"],
-                "theme": config["theme"], "zoom": config["zoom"],
+                "theme": config["theme"], "zoom": config["zoom"], "volume": config["volume"],
                 "icons": self.installed is not None,
                 "running": self.running, "start": config["session_start"] * 1000, "end": config["session_end"] * 1000,
                 "headline": self.headline, "info": self.info,
@@ -91,6 +91,8 @@ class Steuerung:
                 self.config["theme"] = value
             elif key == "zoom":
                 self.config["zoom"] = round(min(ZOOM_MAX, max(ZOOM_MIN, float(value))), 1)
+            elif key == "volume":
+                self.config["volume"] = min(1.0, max(0.0, float(value)))
             elif key == "strict" and not self.running:
                 self.config["strict"] = bool(value)
             else:

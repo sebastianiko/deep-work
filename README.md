@@ -9,6 +9,8 @@ Sperrt Programme und Webseiten für eine festgelegte Zeit (nur Windows, ohne Adm
 
 Webseiten erkennt die App am Titel des Browserfensters: `kicker.de` sperrt Titel mit „kicker.de“ oder dem Wort „kicker“. Bei kurzen Namen wie `zdf.de` zählt nur die ganze Adresse, dort besser zusätzlich ein Stichwort wie „ZDFmediathek“ eintragen.
 
+Braunes Rauschen lässt sich im Hauptfenster einschalten. Die App berechnet es selbst, es läuft also auch bei gesperrtem YouTube und ohne Internet.
+
 | Datei | Aufgabe |
 |---|---|
 | `DeepWork.pyw` | Einstieg, Fenster, Sperrbildschirm (pywebview) |

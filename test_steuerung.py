@@ -47,6 +47,14 @@ class SteuerungTest(unittest.TestCase):
         self.assertTrue(self.app.strict_running and self.strict)
         self.assertTrue(self.create().strict_running)
 
+    def test_volume_can_change_during_strict_lock_and_is_kept(self):
+        self.app.set_option("strict", True)
+        self.app.start("30")
+        self.app.set_option("volume", 0.3)
+        self.assertEqual(self.create().state()["volume"], 0.3)
+        self.app.set_option("volume", 7)
+        self.assertEqual(self.app.state()["volume"], 1)
+
     def test_stop_and_expiry(self):
         self.app.start("30")
         self.app.stop()
