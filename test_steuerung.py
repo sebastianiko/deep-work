@@ -77,10 +77,12 @@ class SteuerungTest(unittest.TestCase):
         self.assertEqual(self.app.start(minutes), "")
 
     def test_plan_breaks(self):
-        self.assertEqual(plan_breaks(120, 25, 5), [(25, 30), (55, 60), (85, 90)])
-        self.assertEqual(plan_breaks(40, 25, 5), [(25, 30)])
-        self.assertEqual(plan_breaks(39, 25, 5), [])
-        self.assertEqual(plan_breaks(3, 1, 1), [(1, 2)])
+        self.assertEqual(plan_breaks(120, 25, 5), [(30, 35), (60, 65), (90, 95)])
+        self.assertEqual(plan_breaks(60, 25, 5), [(30, 35)])
+        self.assertEqual(len(plan_breaks(180, 25, 5)), 5)
+        self.assertEqual(plan_breaks(45, 25, 5), [(30, 35)])
+        self.assertEqual(plan_breaks(44, 25, 5), [])
+        self.assertEqual(plan_breaks(4, 1, 1), [(2, 3)])
 
     def test_pomodoro_frees_everything_during_breaks(self):
         page = (1, "Start | a.de")
@@ -89,7 +91,7 @@ class SteuerungTest(unittest.TestCase):
         with mock.patch.object(sperre_core, "list_processes", lambda: [(7, "chrome.exe")]), \
                 mock.patch.object(sperre_core, "foreground_window", lambda: (1, 7, page[1])):
             self.assertEqual(self.app.tick(), page)
-            self.move(26 * 60)
+            self.move(31 * 60)
             self.assertIsNone(self.app.tick())
             self.app.stop()
             self.app.toggle("sites", "a.de", False)
@@ -110,7 +112,7 @@ class SteuerungTest(unittest.TestCase):
 
     def test_restart_during_break_keeps_break(self):
         self.pomodoro()
-        self.move(26 * 60)
+        self.move(31 * 60)
         self.app.update_layout(maximized=True)
         self.app = self.create()
         self.assertTrue(self.app.running and self.app.resting)

@@ -19,9 +19,10 @@ QUIET_SECONDS = 5  # Ruhe nach einem Ton, bevor eine Sperrung wieder zu hoeren i
 def plan_breaks(minutes, focus, pause):
     """Pausen als (beginn, ende) in Minuten ab Start; gleiche Regel wie planBreaks in ui/index.html.
 
+    Der erste Block ist um eine Pausenlaenge laenger, damit ganze Runden glatte Zeiten ergeben (2 x 30 = 60).
     Nach jeder Pause folgen noch mindestens 10 Minuten Fokus, sonst wird der letzte Block laenger.
     """
-    breaks, begin = [], focus
+    breaks, begin = [], focus + pause
     while minutes - begin - pause >= min(10, focus):
         breaks.append((begin, begin + pause))
         begin += pause + focus

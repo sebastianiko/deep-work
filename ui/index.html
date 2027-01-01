@@ -352,7 +352,7 @@ function drawRests(parts, full, left) {
 // gleiche Regel wie plan_breaks in steuerung.py
 function planBreaks(minutes, focus, pause) {
   const breaks = [];
-  for (let begin = focus; minutes - begin - pause >= Math.min(10, focus); begin += pause + focus) breaks.push([begin, begin + pause]);
+  for (let begin = focus + pause; minutes - begin - pause >= Math.min(10, focus); begin += pause + focus) breaks.push([begin, begin + pause]);
   return breaks;
 }
 
@@ -361,15 +361,15 @@ function lengthText(minutes) {
   return [hours && `${hours} Std.`, (rest || !hours) && `${rest} Min.`].filter(Boolean).join(" ");
 }
 
-const roundsTotal = rounds => rounds * (state.focus + state.pause) - state.pause;  // nach der letzten Runde keine Pause
+const roundsTotal = rounds => rounds * (state.focus + state.pause);  // die erste Runde ist um die Pause laenger, die nach der letzten entfaellt
 /* Anzahl der Runden, falls die Dauer genau aufgeht, sonst 0 */
 function wholeRounds() {
-  const rounds = (minutes + state.pause) / (state.focus + state.pause);
+  const rounds = minutes / (state.focus + state.pause);
   return !until && Number.isInteger(rounds) ? rounds : 0;
 }
 function nearestRounds(value, limit) {
   const length = state.focus + state.pause;
-  return Math.max(1, Math.min(Math.floor((limit + state.pause) / length), Math.round((value + state.pause) / length)));
+  return Math.max(1, Math.min(Math.floor(limit / length), Math.round(value / length)));
 }
 
 let quickShown = "";
@@ -392,11 +392,13 @@ function showQuick() {
 function showPlan() {
   const breaks = state.pomodoro ? planBreaks(minutes, state.focus, state.pause) : [];
   drawRests(breaks.map(([from, to]) => [minutes - to, minutes - from]), Math.max(TURN, minutes), minutes);
-  const count = breaks.length, last = Math.round(minutes - count * (state.focus + state.pause)), even = last === state.focus;
-  const work = even ? `${count + 1} × ${state.focus}` : count ? `${count} × ${state.focus} + ${last}` : last;
+  const count = breaks.length, first = state.focus + state.pause;
+  const last = Math.round(minutes - count * first - state.pause), even = last === state.focus;
+  const blocks = (number, length) => number > 1 ? ` + ${number} × ${length}` : number ? ` + ${length}` : "";
+  const work = first + (even ? blocks(count, state.focus) : blocks(count - 1, state.focus) + blocks(1, last));
   $("plan").textContent = count
     ? `${work} Min. Fokus + ${count} × ${state.pause} Min. Pause = ${lengthText(minutes)}`
-    : `${work} Min. Fokus, keine Pause`;
+    : `${Math.round(minutes)} Min. Fokus, keine Pause`;
   $("plan-note").textContent = count && !even ? `Der letzte Block ist ${last > state.focus ? "länger" : "kürzer"}, weil die Zeit nicht aufgeht` : "";
 }
 
@@ -513,6 +515,8 @@ function apply(next) {
   for (const button of $("themes").children) button.classList.toggle("on", button.dataset.theme === next.theme);
   if (first) {
     minutes = next.minutes;
+    // bis 2.5.2 waren ganze Runden um eine Pause kuerzer (175 statt 180)
+    if (next.pomodoro && !next.running && (minutes + next.pause) % (next.focus + next.pause) === 0) minutes += next.pause;
     $("volume").value = next.volume;
   }
   if (before !== next.running) {

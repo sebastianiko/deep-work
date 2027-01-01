@@ -11,7 +11,7 @@ Webseiten erkennt die App am Titel des Browserfensters: `kicker.de` sperrt Titel
 
 Braunes Rauschen lässt sich im Hauptfenster einschalten. Die App berechnet es selbst, es läuft also auch bei gesperrtem YouTube und ohne Internet.
 
-**Pomodoro:** Ring und Schnellwahl rasten bei ganzen Runden ein, bei 25 + 5 Minuten also bei 55, 85, 115 … Minuten. Die Pausen zählen zur Gesamtzeit, nach dem letzten Fokusblock kommt keine mehr. In der Pause ist alles frei, auch bei einer strikten Sperre; beenden lässt sie sich trotzdem nicht. Eine Minute vor Pausenende erscheint unten rechts ein Hinweis. Eine eingetippte Dauer oder Uhrzeit gilt genau; geht sie nicht auf, wird der letzte Block kürzer oder länger (nie unter 10 Minuten, außer der Fokus selbst ist kürzer).
+**Pomodoro:** Ring und Schnellwahl rasten bei ganzen Runden ein, bei 25 + 5 Minuten also bei 60, 90, 120 … Minuten. Damit das aufgeht, ist der erste Fokusblock um eine Pausenlänge länger, hier 30 Minuten. Die Pausen zählen zur Gesamtzeit, nach dem letzten Fokusblock kommt keine mehr. In der Pause ist alles frei, auch bei einer strikten Sperre; beenden lässt sie sich trotzdem nicht. Eine Minute vor Pausenende erscheint unten rechts ein Hinweis. Eine eingetippte Dauer oder Uhrzeit gilt genau; geht sie nicht auf, wird der letzte Block kürzer oder länger (nie unter 10 Minuten, außer der Fokus selbst ist kürzer).
 
 **Töne** gibt es beim Treffen auf eine Sperrung, zu Beginn und Ende einer Pause und am Ende der Sperre. Abschalten lassen sie sich in den Einstellungen.
 
