@@ -3,9 +3,10 @@ name: Installer bauen
 on:
   push:
     branches: ["claude/**"]
+    tags: ["v*"]  # legt zusaetzlich einen Release-Entwurf mit dem Installer an
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -36,3 +37,12 @@ jobs:
           name: ${{ steps.version.outputs.name }}
           path: dist/DeepWork-Setup-*.exe
           if-no-files-found: error
+      - name: Release-Entwurf
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          gh release create $env:GITHUB_REF_NAME "dist/DeepWork-Setup-$version.exe" --draft --verify-tag --title "Deep Work $version" --notes ""
+          exit $LASTEXITCODE
